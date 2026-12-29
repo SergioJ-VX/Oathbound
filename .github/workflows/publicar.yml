@@ -1,0 +1,45 @@
+# Con cada revisión nueva (FL.REVISION en Nucleo.lua) crea la descarga: un zip hecho con los archivos de este repositorio.
+name: Publicar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+
+jobs:
+  descarga:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Crear la descarga si la revisión es nueva
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^## Version: *//p' Oathbound.toc | tr -d '\r')
+          R=$(sed -n 's/^FL\.REVISION *= *\([0-9]*\).*/\1/p' Nucleo.lua)
+          [[ "$V" =~ ^[0-9.]+$ && "$R" =~ ^[0-9]+$ ]] || { echo "No se lee la versión o la revisión"; exit 1; }
+          TAG="v$V-r$R"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG ya está publicada"; exit 0; fi
+          tr -d '\r' < Oathbound.toc | grep -v '^#' | sed '/^ *$/d; s#\\#/#g' | while read -r f; do
+            test -f "$f" || { echo "Falta $f"; exit 1; }
+          done
+          git archive --format=zip --prefix=Oathbound/ -o Oathbound.zip HEAD -- . ':!.github' ':!.gitattributes' ':!docs' ':!README.md'
+          H=$(sha256sum Oathbound.zip | cut -d' ' -f1)
+          {
+            echo "Descarga **Oathbound.zip**, descomprímelo en \`World of Warcraft\\_forever_\\Interface\\AddOns\` reemplazando lo que haya y reinicia el juego."
+            echo
+            echo "Download **Oathbound.zip**, unzip it into \`Interface\\AddOns\` replacing what is there, and restart the game."
+            echo
+            echo "[Cambios · Changelog](https://github.com/SergioJ-VX/Oathbound/blob/$TAG/CHANGELOG.md)"
+            echo
+            echo "SHA-256: \`$H\`"
+          } > /tmp/notas.md
+          gh release create "$TAG" Oathbound.zip --target "$GITHUB_SHA" --title "Oathbound $V · $(TZ=Europe/Madrid date +%d/%m/%Y)" --notes-file /tmp/notas.md --latest

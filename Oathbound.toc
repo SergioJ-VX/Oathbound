@@ -1,0 +1,34 @@
+## Interface: 16001
+## Title: Oathbound |cff888888Guild Assistant|r
+## Notes: Guild assistant: raid calendar with sign-ups, EPGP loot with a public history of who got what and why, wish lists, raid status and performance.
+## Notes-esES: Asistente de hermandad: calendario de bandas con inscripción, reparto de botín justo (EPGP) con historial público de quién recibió qué y por qué, listas de deseos, estado de las bandas y rendimiento.
+## Notes-esMX: Asistente de hermandad: calendario de bandas con inscripción, reparto de botín justo (EPGP) con historial público de quién recibió qué y por qué, listas de deseos, estado de las bandas y rendimiento.
+## Author: Sergio
+## Version: 1.0.0
+## SavedVariables: OathboundDB
+## DefaultState: enabled
+## IconTexture: Interface\AddOns\Oathbound\Logo
+## AddonCompartmentFunc: Oathbound_Compartimento
+## X-Category: Guild
+## X-Website: https://github.com/SergioJ-VX/Oathbound
+## X-License: PolyForm-Noncommercial-1.0.0
+
+Idiomas\Base.lua
+Idiomas\enUS.lua
+Nucleo.lua
+Libro.lua
+Firma.lua
+BotinDatos.lua
+Botin.lua
+Ficha.lua
+Rendimiento.lua
+Sync.lua
+Estilo.lua
+Reparto.lua
+Bandas.lua
+Roster.lua
+Copiar.lua
+Ventana.lua
+RosterVista.lua
+Guias.lua
+Inicio.lua

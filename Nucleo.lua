@@ -14,7 +14,7 @@ local time = FL.Tiempo
 FL.VERSION = "1.0.0"
 -- Revisión interna: el número que se ve se queda en 1.0.0 (decisión de la casa), así que cada entrega nueva sube
 -- este. Viaja entre addons como «1.0.0.N» para poder avisar de que hay una copia más reciente; no se enseña.
-FL.REVISION = 26
+FL.REVISION = 32
 FL.VERSION_RED = FL.VERSION .. "." .. FL.REVISION
 function FL.VersionRed() return FL.VERSION .. "." .. FL.REVISION end
 -- Lo que se enseña de una versión recibida: sin la revisión («1.0.0.3» -> «1.0.0»).
@@ -22,11 +22,7 @@ function FL.VersionVisible(v)
   v = tostring(v or "")
   return v:match("^(%d+%.%d+%.%d+)%.%d+$") or v
 end
--- Prefijo de los mensajes de addon (no se ve en ningún sitio). Se ENVÍA con el de siempre, que es el único que
--- entienden las versiones hasta la revisión 25; desde la 26 se ESCUCHAN los dos. Cuando nadie quede por debajo de la
--- 26, una versión posterior pasará a enviar con el nuevo y, más adelante, dejará de escuchar el de siempre.
-FL.PREFIJO = "FairLoot"
-FL.PREFIJO_NUEVO = "Oathbound"
+FL.PREFIJO = "Oathbound"   -- prefijo de los mensajes de addon. Hasta la revisión 26 era otro: aquellas versiones no se entienden con esta
 FL.ADDON = "Oathbound"   -- nombre de la carpeta
 
 -- Administradores fijos (clave corta del personaje). Vacío en la versión publicada: el maestro de hermandad (rango 0)

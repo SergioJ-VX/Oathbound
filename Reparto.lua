@@ -10,6 +10,14 @@ local time = FL.Tiempo   -- la hora del servidor (Nucleo.lua)
 local L = FL.L
 local UI = FL.UI
 
+-- Decir algo por el chat del grupo. El cliente moderno lo tiene en C_ChatInfo y la función suelta de siempre puede
+-- no estar; un fallo aquí no debe cortar el reparto.
+local function Decir(texto, canal)
+  local f = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+  if not f then return false end
+  return pcall(f, texto, canal)
+end
+
 local sesion            -- la del maestro despojador
 local peticiones = {}   -- las que me han llegado: [ses..idx] = { ses, idx, id, de, hasta, resp }
 
@@ -915,7 +923,7 @@ local function Pedir(it, idx, callado)
     local canal = CanalGrupo()
     if canal and not callado and not FL.modoPrueba then
       local info = FL.InfoObjeto(it.id)
-      pcall(SendChatMessage, ("[Oathbound] %s a dados: /roll 100 si es para tu principal, /roll 99 si es para secundaria."):format(info and info.link or UI.NombreObjeto(it.id)), canal)
+      Decir(("[Oathbound] %s a dados: /roll 100 si es para tu principal, /roll 99 si es para secundaria."):format(info and info.link or UI.NombreObjeto(it.id)), canal)
     end
   end
   -- lo mío lo pido en esta misma ventana (botones «Tú») y no en otra encima
@@ -923,13 +931,49 @@ end
 
 -- La línea de una entrega a la banda: aviso de banda si soy líder o ayudante (salvo las rezagadas), si no por el chat.
 FL.entregasPendientes = {}   -- [id de apunte] = línea que saldrá al cerrarse el comercio
+local avisados = {}          -- [id de apunte] = true: su aviso ya salió
+-- Lo pendiente se guarda también con las variables del addon: si recargo la interfaz entre apuntar y comerciar, la
+-- línea sigue esperando su comercio en vez de perderse.
+local function Guardadas()
+  if not FL.db then return nil end
+  FL.db.entregas = FL.db.entregas or { pend = {}, avis = {} }
+  FL.db.entregas.pend = FL.db.entregas.pend or {}; FL.db.entregas.avis = FL.db.entregas.avis or {}
+  return FL.db.entregas
+end
+local function SoltarPendiente(id)
+  local l = FL.entregasPendientes[id]
+  FL.entregasPendientes[id] = nil
+  local g = Guardadas()
+  if g then g.pend[id] = nil end
+  return l
+end
+local function ArmarPendiente(id, espera)
+  C_Timer.After(espera, function()
+    local l = SoltarPendiente(id)
+    if l then
+      FL.EntregaAvisada(id)
+      FL.AnunciarEntrega(l, true)
+    end
+  end)
+end
+function FL.EntregaAvisada(id)
+  avisados[id] = true
+  local g = Guardadas()
+  if g then g.avis[id] = time() end
+end
+function FL.EntregaPendiente(id, linea)
+  FL.entregasPendientes[id] = linea
+  local g = Guardadas()
+  if g then g.pend[id] = { l = linea, t = time(), a = FL.Yo() } end
+  ArmarPendiente(id, 180)
+end
 function FL.AnunciarEntrega(linea, discreta)
   if not IsInRaid() then
-    if IsInGroup and IsInGroup() then pcall(SendChatMessage, linea, "PARTY") end
+    if IsInGroup and IsInGroup() then Decir(linea, "PARTY") end
     return
   end
   local mando = UnitIsGroupLeader("player") or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
-  pcall(SendChatMessage, linea, (mando and not discreta) and "RAID_WARNING" or "RAID")
+  Decir(linea, (mando and not discreta) and "RAID_WARNING" or "RAID")
 end
 local ultimaEntrega = -10   -- momento de la última entrega: un doble clic no debe entregar también el objeto siguiente
 FL.PedirObjeto = Pedir
@@ -989,7 +1033,7 @@ local function Entregar()
         for _, c in ipairs(empate) do it.empatados[c] = true end
         local canal = CanalGrupo()
         if canal and not FL.modoPrueba then
-          pcall(SendChatMessage, ("[Oathbound] Empate a %d entre %s: volved a tirar (/roll 100)."):format(cands[1].tirada, table.concat(nombres, ", ")), canal)
+          Decir(("[Oathbound] Empate a %d entre %s: volved a tirar (/roll 100)."):format(cands[1].tirada, table.concat(nombres, ", ")), canal)
         end
       end
       aviso = (L["Empate entre %s: vuelven a tirar.\nPulsa «Entregar» otra vez solo si quieres dárselo ya a quien tienes elegido."]):format(table.concat(nombres, ", "))
@@ -1049,14 +1093,10 @@ local function Entregar()
       -- Un solo mensaje por objeto: si lo he dado ya (maestro despojador) o no hay que dárselo a nadie, sale ahora;
       -- si falta entregarlo por comercio, sale al cerrarse ese comercio (o a los 3 minutos, si no pasa por mis manos).
       if dado or motivo == "libre" or seleccion.cand == FL.Yo() then
+        FL.EntregaAvisada(e.id)
         FL.AnunciarEntrega(linea)
       else
-        local idApunte = e.id
-        FL.entregasPendientes[idApunte] = linea
-        C_Timer.After(180, function()
-          local l = FL.entregasPendientes[idApunte]
-          if l then FL.entregasPendientes[idApunte] = nil; FL.AnunciarEntrega(l, true) end
-        end)
+        FL.EntregaPendiente(e.id, linea)
       end
     end
   end
@@ -1165,7 +1205,7 @@ local function Construir()
     for clave, r in pairs(it.resp or {}) do if r.resp ~= "paso" then it.resp[clave] = nil end end
     seleccion.cand = nil
     local canal = FL.CanalGrupo and FL.CanalGrupo()
-    if canal and not FL.modoPrueba then pcall(SendChatMessage, "[Oathbound] Se repiten las tiradas de este objeto: las anteriores no valen.", canal) end
+    if canal and not FL.modoPrueba then Decir("[Oathbound] Se repiten las tiradas de este objeto: las anteriores no valen.", canal) end
     FL.PedirObjeto(it, seleccion.item)
     FL.RefrescarReparto()
   end, L["Borra las tiradas de este objeto y vuelve a pedirlas a la banda. Para cuando alguien ha tirado tarde, para otro objeto o hay cualquier duda."])
@@ -1507,7 +1547,23 @@ end)
 -- cancelado o de otra cosa no dice nada. Con maestro despojador no hay comercio: vale la línea de la entrega.
 -------------------------------------------------------------------------------
 local comercio          -- { con = clave, items = { {id, enlace}, ... } } del comercio abierto
-local avisados = {}     -- [id de apunte] = true: ya se avisó
+-- Tras recargar: lo que quedó pendiente de comercio vuelve a esperar (lo que le quede de sus 3 minutos) y lo ya avisado
+-- no se repite. Lo de hace más de 3 horas se tira.
+FL.Evento("PLAYER_LOGIN", function()
+  local g = Guardadas()
+  if not g then return end
+  local ahora, yo = time(), FL.Yo()
+  for id, t in pairs(g.avis) do
+    if type(t) ~= "number" or ahora - t > 10800 or ahora < t - 600 then g.avis[id] = nil else avisados[id] = true end
+  end
+  for id, x in pairs(g.pend) do
+    if type(x) ~= "table" or type(x.l) ~= "string" or type(x.t) ~= "number" or ahora - x.t > 10800 or ahora < x.t - 600 then g.pend[id] = nil
+    elseif x.a == yo then
+      FL.entregasPendientes[id] = x.l
+      ArmarPendiente(id, math.max(20, 180 - (ahora - x.t)))
+    end
+  end
+end)
 local function ConQuienComercio()
   local n, r = UnitName("NPC")
   if not n and TradeFrameRecipientNameText and TradeFrameRecipientNameText.GetText then n = TradeFrameRecipientNameText:GetText() end
@@ -1541,10 +1597,9 @@ FL.Evento("UI_INFO_MESSAGE", function(_, texto)
         and time() - (e.t or 0) < 10800 and (e.t or 0) >= corte and (not mejor or e.t > mejor.t) then mejor = e end
     end
     if mejor then
-      avisados[mejor.id] = true
-      local linea = FL.entregasPendientes[mejor.id]
+      FL.EntregaAvisada(mejor.id)
+      local linea = SoltarPendiente(mejor.id)      -- la línea de la entrega, que esperaba a este comercio
       if linea then
-        FL.entregasPendientes[mejor.id] = nil      -- la línea de la entrega, que esperaba a este comercio
         FL.AnunciarEntrega(linea)
       elseif time() - (mejor.t or 0) < 170 and mejor.a == FL.Yo() then
         -- ya salió (o no se anuncia): nada

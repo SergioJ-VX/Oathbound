@@ -377,7 +377,7 @@ end
 -------------------------------------------------------------------------------
 local ESTADO_INSCR = {
   { "si", L["Voy"], L["Te apuntas a la banda."], 150 },
-  { "reserva", L["Reserva"], L["Te apuntas como reserva: disponible por si falta alguien."], 110 },
+  { "reserva", L["Reserva"], L["Te apuntas como reserva: disponible por si falta alguien. Quien descansa entra el primero en la siguiente raid."], 110 },
   { "no", L["No puedo"], L["Avisas de que no vas."], 110 },
 }
 -- «2/2 tanques  3/4 sanadores  9/14 daño» según la plantilla de la hermandad; de 40, solo los apuntados.
@@ -606,7 +606,7 @@ end, actualizar = function(v)
   local arriba = j.puesto and c.filas[j.puesto - 1]
   v.dDatos:SetText(table.concat({
     (L["EP (esfuerzo): |cffffffff%s|r   ·   GP (botín): |cffffffff%s|r"]):format(FL.Num(j.ep, 1), FL.Num(j.gpTotal, 1)),
-    (L["Asistencia: |cffffffff%s|r · %s"]):format(j.asist and (FL.Num(j.asist * 100) .. " %") or "-", Pl(jefes, L["jefe"], L["jefes"])),
+    (L["Asistencia: |cffffffff%s|r · %s"]):format(j.asist and (FL.Num(j.asist * 100) .. " % (" .. (j.nNoches or 0) .. "/" .. ((j.nNoches or 0) + (j.faltas or 0)) .. ")") or "-", Pl(jefes, L["jefe"], L["jefes"])),
     arriba and (falta <= 0 and (L["Empatado con %s"]):format(FL.Color(arriba.clave)) or (L["Le faltan |cffffffff%s EP|r para pasar a %s"]):format(FL.Num(falta, 1), FL.Color(arriba.clave)))
       or (j.puesto and UI.Color("ffff8a3c", L["Va primero en la hermandad"]) or ""),
   }, "\n"))
@@ -1951,7 +1951,8 @@ end, actualizar = function(v)
   local d = v.cajas[1].d
   d[1]:Poner("+" .. N(r.epJefe), L["por cada jefe muerto"])
   d[2]:Poner("+" .. N(r.epPuntual), L["por llegar a la hora"])
-  d[3]:Poner(N(r.epReserva or 50) .. " %", L["si te quedas en reserva"])
+  local pctRes = tonumber(r.epReserva) or 0
+  d[3]:Poner(N(pctRes) .. " %", pctRes > 0 and L["en reserva y conectado"] or L["en reserva"])
   d = v.cajas[2].d
   d[1]:Poner("+" .. Coste("INVTYPE_CHEST"), L["un pecho"])
   d[2]:Poner("+" .. Coste("INVTYPE_FINGER"), L["un anillo"])
@@ -1971,7 +1972,9 @@ end, actualizar = function(v)
     (c.topeEP or 0) > 0 and (L["· Tope de %s EP: lo que gana en %s semanas quien viene a todo."]):format(N(c.topeEP), N(r.topeSemanas or 0)) or L["· Sin tope de EP."],
     (L["· Todos empiezan con %s GP. Con menos de %s EP vas detrás."]):format(N(r.baseGP), N(r.minEP)),
     (L["· Cada miércoles a las %s, los EP y los GP bajan un %s %%."]):format(date("%H:%M", FL.ProximoReinicio()), N(r.decay)),
-    (L["· Para cobrar la reserva (%s %%) hay que estar apuntado y conectado."]):format(N(r.epReserva or 50)),
+    pctRes > 0 and (L["· Reserva (%s %% del EP): apuntado en «Reserva», o con «Voy» sin hueco, y conectado."]):format(N(pctRes))
+      or L["· La reserva no da puntos. Quien descansa entra el primero en la siguiente raid."],
+    L["· Asistencia: solo es falta poner «Voy» y no aparecer cuando había plazas libres."],
     "",
     G(L["Reparto"]),
     L["· Lo que marcas en tu lista ya cuenta como respuesta."],
@@ -2432,7 +2435,7 @@ vistas.admin = { construir = function(v, c)
   local ad = UI.Texto(v.reglas, "GameFontDisableSmall", ANCHO2); ad:SetPoint("TOPLEFT", COL2, yD - 22 - 3 * 28 - 4)
   ad:SetText(L["Se guarda al pulsarlo y vale desde ese momento: lo ya apuntado no cambia. Quien no haya actualizado el addon lleva siempre Barrow Deeps a dados y las demás por puntos."])
   local aa = UI.Texto(v.reglas, "GameFontDisableSmall", ANCHO2); aa:SetPoint("TOPLEFT", COL2, yA - 54)
-  aa:SetText(L["Lo apunta un solo addon (el del líder si es oficial; si no, el del maestro despojador o el primer oficial de la banda): EP de jefe a los presentes al morir cada jefe, y a la hora programada EP de puntualidad a los presentes y de reserva a los apuntados en reserva que están conectados. Todo queda en el historial y se puede anular. Fuera del calendario sigue el aviso con botón."])
+  aa:SetText(L["Lo apunta un solo addon (el del líder si es oficial; si no, el del maestro despojador o el primer oficial de la banda): EP de jefe a los presentes al morir cada jefe, y a la hora programada EP de puntualidad a los presentes (y de reserva, si esa regla no está a 0). Todo queda en el historial y se puede anular. Fuera del calendario sigue el aviso con botón."])
   local tm = UI.Texto(v.reglas, "GameFontDisableSmall", 128); tm:SetPoint("BOTTOMLEFT", 12, 20); tm:SetText(L["Motivo del cambio"]); tm:SetWordWrap(false)
   v.motReglas = UI.Caja(v.reglas, 300, L["Por qué se cambian (queda a la vista de todos)"]); v.motReglas:SetPoint("BOTTOMLEFT", 144, 14)
   local guardar = UI.Boton(v.reglas, L["Guardar reglas"], 140, 24, function()

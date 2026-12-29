@@ -1166,7 +1166,7 @@ Atender = function(tipo, datos, de)
 end
 
 FL.Evento("CHAT_MSG_ADDON", function(prefijo, msg, canal, remitente)
-  if prefijo ~= FL.PREFIJO and prefijo ~= FL.PREFIJO_NUEVO then return end
+  if prefijo ~= FL.PREFIJO then return end
   local de = FL.Clave(remitente)
   if not de or de == FL.Yo() then return end
   local tipo, id, i, n, parte = msg:match("^(%a+):(%x+):(%d+):(%d+):(.*)$")
@@ -1211,7 +1211,7 @@ C_Timer.NewTicker(60, function()
 end)
 
 FL.Evento("PLAYER_LOGIN", function()
-  if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(FL.PREFIJO); C_ChatInfo.RegisterAddonMessagePrefix(FL.PREFIJO_NUEVO) end
+  if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(FL.PREFIJO) end
   ultimoRelleno = GetTime()
   C_Timer.After(30, function()
     FL.Hola()

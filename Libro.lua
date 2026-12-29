@@ -31,7 +31,7 @@ FL.REGLAS_BASE = {
   r20t = 2, r20h = 4, r20d = 14, r20b = 5,   -- plantilla de la raid de 20: tanques, sanadores, daño y reserva
   r10t = 2, r10h = 2, r10d = 6,              -- plantilla de cada grupo de 10
   rIlvl = 0,         -- nivel de objeto mínimo para contar como listo (0 = no se mira)
-  epReserva = 50,    -- % del EP de la banda (jefes y puntualidad) que cobra quien está en reserva disponible
+  epReserva = 0,     -- % del EP de la banda (jefes y puntualidad) que cobra quien está en reserva disponible; 0 = la reserva no da puntos
   epAuto = 1,        -- 1: en las bandas del calendario el EP de jefe, puntualidad y reserva se apunta solo
   dados10 = 1,       -- cómo va cada banda (ver FL.ModoBanda): de serie, Barrow Deeps a dados y sin puntos y las demás por puntos
 }
@@ -50,7 +50,7 @@ FL.REGLAS_AYUDA = {
   topeEP = L["Tope fijo en EP, por si no quieres el automático (0 = automático)."],
   epJefe = L["EP que gana cada presente por cada jefe muerto."],
   epPuntual = L["EP por estar en la banda a la hora del inicio."],
-  epReserva = L["Quien se apuntó en reserva y está conectado y disponible fuera de la banda cobra este porcentaje de lo que gana la banda: de cada jefe y de la puntualidad. Con 50, media banda."],
+  epReserva = L["Quien se apuntó en reserva y está conectado y disponible fuera de la banda cobra este porcentaje de lo que gana la banda: de cada jefe y de la puntualidad. Con 0, la reserva no da puntos; con 50, media banda."],
   minEP = L["Quien no llega a este EP va detrás de los que sí llegan, sea cual sea su prioridad."],
   os = L["Lo que cuesta un objeto pedido para la segunda especialización, en % del precio normal."],
   rangoOficial = L["Los rangos 0 a este número cuentan como oficiales si un administrador no ha dicho otra cosa (0 = maestro)."],
@@ -539,6 +539,7 @@ function FL.Calcular()
   end
   local reglas = Copia(FL.REGLAS_BASE)
   local J, noches, roles, tanques, porObjeto, plazas = {}, {}, {}, {}, {}, {}
+  local calEv = {}   -- bandas del calendario con sus inscripciones, para la asistencia
   local inicio
   local enlaces = {}   -- apuntes antiguos de enlace (sin uso)
   local semana
@@ -577,20 +578,42 @@ function FL.Calcular()
       elseif e.k == "reglas" then
         if EsAdminEnLibro(e.a) then for k, v in pairs(e.c) do reglas[k] = v end end
       elseif e.k == "plaza" then plazas[e.p[1]] = e
+      elseif e.k == "evento" then
+        local id = e.x or e.id
+        local x = calEv[id]
+        if not x then x = { ins = {} }; calEv[id] = x end
+        x.l = e.l; x.v = tonumber(e.v) or 0; x.cancelado = e.z == "cancelado" or nil
+      elseif e.k == "inscr" then
+        local x = e.x and calEv[e.x]
+        local quien = e.p and e.p[1]
+        if x and quien then
+          local l = x.ins[quien]
+          if not l then l = {}; x.ins[quien] = l end
+          l[#l + 1] = e
+        end
       elseif e.k == "rol" then
         local quien = e.p[1]
         if e.z == "mt" or e.z == "ot" then tanques[quien] = e.z
         elseif e.z == "notanque" then tanques[quien] = nil
         elseif EsAdminEnLibro(e.a) then roles[quien] = e.z end
       elseif e.k == "ep" or e.k == "gp" then
-        local noche = e.b and FL.Noche(e.t, e.b)
-        if noche and e.k == "ep" then noches[noche] = true end
+        -- Asistencia: una noche de banda es de quien estuvo dentro. El EP de reserva no cuenta como haber ido (ni como falta).
+        local noche = e.b and e.k == "ep" and e.r ~= "reserva" and FL.Noche(e.t, e.b)
+        local N
+        if noche then
+          N = noches[noche]
+          if not N then N = { t = e.t, sem = FL.Semana(e.t), ev = {}, n = 0, dentro = {} }; noches[noche] = N end
+          if e.x then N.ev[e.x] = true end
+        end
         for _, c in ipairs(e.p) do
           local j = Jug(c)
           j[e.k] = j[e.k] + e.v
           j.apuntes[#j.apuntes + 1] = e
           if e.k == "gp" and e.i and e.r ~= "libre" then j.objetos[#j.objetos + 1] = e end
-          if noche and e.k == "ep" then j.noches[noche] = true end
+          if N then
+            j.noches[noche] = true
+            if not N.dentro[c] then N.dentro[c] = true; N.n = N.n + 1 end
+          end
         end
         if e.k == "gp" and e.i then
           porObjeto[e.i] = porObjeto[e.i] or {}
@@ -642,6 +665,37 @@ function FL.Calcular()
   end
   local totalNoches = 0
   for _ in pairs(noches) do totalNoches = totalNoches + 1 end
+  -- Asistencia justa: la única falta es apuntarse («Voy») a una banda que salió con plazas libres y no aparecer sin
+  -- haberse borrado antes de empezar. Si la banda se llenó (te tocó descansar), estabas en reserva, avisaste de que no
+  -- ibas o no contestaste, esa noche no cuenta ni a favor ni en contra.
+  local function EstadoInscr(x, c)      -- lo que tenía puesto al empezar la banda (lo que cambie después no vale)
+    local l, z = x.ins[c], nil
+    if l then for _, e in ipairs(l) do if e.t <= (x.l or 0) then z = e.z end end end
+    return z
+  end
+  local faltas = {}         -- [clave] = n
+  for _, N in pairs(noches) do
+    local plazasN, hay = 0, false
+    for id in pairs(N.ev) do
+      local x = calEv[id]
+      if x and not x.cancelado then plazasN = plazasN + (x.v or 0); hay = true end
+    end
+    if hay and N.n < plazasN then
+      local visto = {}
+      for id in pairs(N.ev) do
+        local x = calEv[id]
+        if x and not x.cancelado then
+          for c in pairs(x.ins) do
+            if not N.dentro[c] and not visto[c] then
+              local z = EstadoInscr(x, c)
+              if z then visto[c] = true end
+              if z == "si" then faltas[c] = (faltas[c] or 0) + 1 end
+            end
+          end
+        end
+      end
+    end
+  end
   local filas = {}
   for c, j in pairs(J) do
     j.epBruto = j.ep
@@ -651,7 +705,8 @@ function FL.Calcular()
     local n = 0
     for _ in pairs(j.noches) do n = n + 1 end
     j.nNoches = n
-    j.asist = totalNoches > 0 and n / totalNoches or nil
+    j.faltas = faltas[c] or 0
+    j.asist = (n + j.faltas) > 0 and n / (n + j.faltas) or nil
     j.ultimo = j.objetos[#j.objetos]
     j.prioridad = j.ep >= (reglas.minEP or 0)
     j.fijo = (plazas[c] and plazas[c].z == "fijo") or false

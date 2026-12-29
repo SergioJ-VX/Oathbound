@@ -415,14 +415,15 @@ end
 -- datos). Si aun así se cruzan dos apuntes, el libro cuenta solo el primero (ver FL.Calcular).
 -- Devuelve true si este addon se ocupa (ahora o cuando le toque).
 local ESPERA_SUPLENTE = 6
-local function EPJefeAutomatico(jefe, alFallar)
+local function EPJefeAutomatico(jefe, alFallar, guardados)
   if not EPAutomatico() or not IsInRaid() or not FL.EsOficial() then return false end
   local x = FL.EventoActivo()
   local turno = FL.TurnoEP()
   if not x or not turno then return false end
   if FL.BandaSinPuntos(x.banda) then return true end   -- banda de 10: va a dados y sin puntos; «me ocupo» = no hay nada que apuntar
-  local presentes = FL.MiembrosBanda()   -- los que estaban al morir el jefe, no los que queden cuando toque el turno
+  local presentes = guardados or FL.MiembrosBanda()   -- los que estaban al morir el jefe, no los que queden cuando toque el turno
   local function Apuntar()
+    if FL.db then FL.db.jefePendiente = nil end
     if YaApuntado(jefe) then return end
     local v = FL.Reglas().epJefe or 10
     local e, err = FL.Apuntar({ k = "ep", p = presentes, v = v, m = L["Jefe muerto: "] .. jefe, b = x.banda, j = jefe, x = x.id })
@@ -477,6 +478,8 @@ FL.Evento("ENCOUNTER_END", function(id, nombre, _, _, exito)
   -- banda de 10: a dados y sin puntos, así que ni EP automático ni aviso para darlo
   local inst, tipoInst = FL.Instancia()
   if (tipoInst == "raid" or tipoInst == "party") and FL.BandaSinPuntos(inst) then if FL.Refrescar then FL.Refrescar() end return end
+  -- Si recargo la interfaz (o se me cae el juego) antes de apuntar, al volver sigo donde estaba: ver ReanudarJefe.
+  if FL.db and IsInRaid() and FL.EsOficial() then FL.db.jefePendiente = { j = nombre, t = time(), p = FL.MiembrosBanda() } end
   C_Timer.After(2, function()
     -- EP automático si es una banda del calendario; si no (o si no soy el encargado), el aviso de siempre
     -- a quien lleva la banda, y como red: si el encargado no apunta en 90 s, el aviso también.
@@ -487,6 +490,7 @@ FL.Evento("ENCOUNTER_END", function(id, nombre, _, _, exito)
       if puedoAvisar then C_Timer.After(90, function() if not YaApuntado(nombre) then Aviso(nombre) end end) end
       return
     end
+    if FL.db then FL.db.jefePendiente = nil end   -- no me toca apuntarlo solo: nada que retomar tras una recarga
     if puedoAvisar then
       if auto then
         C_Timer.After(90, function() if not YaApuntado(nombre) then Aviso(nombre) end end)
@@ -497,6 +501,32 @@ FL.Evento("ENCOUNTER_END", function(id, nombre, _, _, exito)
   end)
   if FL.Refrescar then FL.Refrescar() end
 end)
+
+-- Jefe muerto justo antes de recargar: lo guardado al morir (jefe y presentes) se retoma al volver, si han pasado
+-- menos de 10 minutos y sigue sin apunte. Sin esto, con un solo oficial en la banda ese jefe se quedaba sin EP.
+local function ReanudarJefe(intento)
+  local x = FL.db and FL.db.jefePendiente
+  if not x then return end
+  local ahora = time()
+  if type(x) ~= "table" or type(x.j) ~= "string" or type(x.t) ~= "number" or type(x.p) ~= "table" or ahora - x.t > 600 or ahora < x.t - 60 then
+    FL.db.jefePendiente = nil
+    return
+  end
+  if not IsInRaid() or not FL.G() or not FL.EsOficial() then   -- la hermandad y la banda tardan unos segundos en cargar
+    if intento < 4 then C_Timer.After(10, function() ReanudarJefe(intento + 1) end) end
+    return
+  end
+  FL.db.jefePendiente = nil
+  local inst, tipoInst = FL.Instancia()
+  if (tipoInst == "raid" or tipoInst == "party") and FL.BandaSinPuntos(inst) then return end
+  if YaApuntado(x.j) then return end
+  FL.ultimoJefe = FL.ultimoJefe or { nombre = x.j, cuando = GetTime() - (ahora - x.t) }
+  local llevo = UnitIsGroupLeader("player") or (FL.SoyMaestroDespojador and FL.SoyMaestroDespojador())
+  local puedoAvisar = tipoInst == "raid" and FL.op and FL.op.avisoJefe ~= false and llevo
+  if EPAutomatico() and FL.EventoActivo() ~= nil and EPJefeAutomatico(x.j, function() if puedoAvisar then Aviso(x.j) end end, x.p) then return end
+  if puedoAvisar then Aviso(x.j) end
+end
+FL.Evento("PLAYER_ENTERING_WORLD", function() C_Timer.After(5, function() ReanudarJefe(1) end) end)
 
 -------------------------------------------------------------------------------
 -- Botón del minimapa

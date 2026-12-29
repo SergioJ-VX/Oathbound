@@ -73,7 +73,7 @@ function PASOS.calendario(v)
   return {
     { v.nueva, L["Nueva banda"], L["Solo oficiales: programa otra sin tocar las que ya hay."] },
     { function() return v.lista.filas end, L["Las bandas"], L["Una tarjeta por banda. Pulsa una para verla a la derecha."] },
-    { function() return Fila(v.detalle, function(f) return f.botones[1]:IsShown() end).botones end, L["Apúntate"], L["Tu respuesta se queda en naranja. Si está completa, pasas a reserva."] },
+    { function() return Fila(v.detalle, function(f) return f.botones[1]:IsShown() end).botones end, L["Apúntate"], L["Tu respuesta se queda en naranja. Si está completa, pasas a reserva. Quien descansa entra el primero en la siguiente raid."] },
     { function() local l = {} for _, f in ipairs(v.detalle.filas) do if f:IsShown() and f.tabla:IsShown() then l[#l + 1] = f end end return l end, L["Quién va"], L["Por papel y con el color de su clase. El número dice cuántos hay de los que hacen falta. Pulsa un nombre para ver su ficha."] },
     { function() local f = De("cancelar")(); return { f.repetir, f.editar, f.cancelar } end, L["Cambiarla"], L["Solo oficiales: repetirla la semana que viene, cambiar el día o cancelarla."] },
     { v.form, L["Programar"], L["Elige la banda, el día y la hora, y pulsa «Crear»."] },

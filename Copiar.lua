@@ -71,8 +71,22 @@ function FL.TextoDiscord()
     if e.k == "evento" and not e.x and c.anuladas[e.id] and (e.l or 0) > ahora - 6 * 3600 then anuladas[#anuladas + 1] = "A\t" .. e.id end
   end
   -- de la raid i a la j; de la i, solo los apuntados del d al h (todos si no se dice)
+  -- papel de cada uno, como en el Roster: el que puso un oficial o, si no, el de su ficha; en la de 10, el de su grupo
+  local LETRA_PAPEL, papelDe = { tank = "t", heal = "h", dps = "d" }, nil
+  local function Papeles(clave)
+    if not papelDe then
+      papelDe = {}
+      if FL.RosterGente then for _, p in ipairs((FL.RosterGente())) do papelDe[p.clave] = p end end
+    end
+    local p = papelDe[clave]
+    if not p or not p.papel or p.fuente == "clase" then return nil end   -- cazador, mago, pícaro o brujo sin papel puesto: ya salen de daño
+    local p20 = LETRA_PAPEL[p.papel]
+    local dec = FL.PlazaDe and FL.PlazaDe(clave)
+    return p20, (dec and dec.grupo and LETRA_PAPEL[dec.papelGrupo or ""]) or p20
+  end
   local function Montar(i1, i2, notas, d, h)
     local cab, gente, num, out = { ("C\t%d\t%d"):format(c.corte or 0, ahora) }, {}, {}, {}
+    local roles = {}
     local raids, apuntados = 0, 0
     for i = i1, i2 do
       local x = lista[i]
@@ -95,6 +109,8 @@ function FL.TextoDiscord()
             local m = FL.roster and FL.roster[clave]
             gente[#gente + 1] = table.concat({ "N", Plano(clave), m and m.clase or "", not FL.EnHermandad(clave) and 0 or nil }, "\t")
             num[clave] = #gente
+            local p20, p10 = Papeles(clave)
+            if p20 then roles[#roles + 1] = table.concat({ "R", Plano(clave), p20, p10 }, "\t") end
           end
           if s.estado ~= "no" and FL.EnHermandad(clave) then apuntados = apuntados + 1 end
           local z, dif, nota = (s.estado or ""):sub(1, 1), (s.t or base) - base, notas and Plano(s.nota) or ""
@@ -107,6 +123,7 @@ function FL.TextoDiscord()
       end
     end
     for _, t in ipairs(gente) do cab[#cab + 1] = t end
+    for _, t in ipairs(roles) do cab[#cab + 1] = t end
     for _, t in ipairs(out) do cab[#cab + 1] = t end
     if i1 == 1 and (d or 1) == 1 then for _, t in ipairs(anuladas) do cab[#cab + 1] = t end end
     return table.concat(cab, "\n"), { raids = raids, apuntados = apuntados }

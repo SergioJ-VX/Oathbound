@@ -1076,7 +1076,7 @@ end
 -- Coloca una fila de chips visibles, uno tras otro, desde (x, y) del padre.
 function UI.FilaChips(lista, x, y)
   for _, b in ipairs(lista) do
-    if b:IsShown() then b:ClearAllPoints(); b:SetPoint("TOPLEFT", x, y); x = x + b:GetWidth() + 6 end
+    if b:IsShown() then b:ClearAllPoints(); b:SetPoint("TOPLEFT", x, y); x = x + (b.ancho or b:GetWidth()) + 6 end   -- .ancho: el recién puesto por Activar
   end
   return x
 end

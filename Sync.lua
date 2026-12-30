@@ -462,6 +462,59 @@ local function AlPedir(datos, de)
   FL.EnviarApuntes(l, "GUILD")
 end
 
+-- Hora real de las inscripciones, sin depender de un oficial. Cada addon apunta para sí cuándo vio por primera vez cada
+-- inscripción (g.vistas). Cuando a un oficial le llega una con fecha de hace más de 15 minutos pregunta a la hermandad
+-- (CP) y quien la tenga contesta (CV): «la vi a su hora» (el id solo) o «la vi por primera vez a tal hora» (id^hora).
+-- El oficial solo sella lo que nadie vio a su hora, y con la hora más temprana a la que alguien la vio. Quien vuelve
+-- más tarde y ve un sello que su dato mejora, lo dice sin que le pregunten.
+local ATRASO = 900
+local avales, testigos = {}, {}      -- [id] = true (alguien la vio a su hora) · [id] = hora más temprana a la que alguien la vio
+function FL.AnotarLlegada(e)
+  local g = FL.G()
+  if not g or type(e) ~= "table" or e.k ~= "inscr" or not e.id then return end
+  g.vistas = g.vistas or {}
+  if not g.vistas[e.id] then g.vistas[e.id] = time() end
+end
+function FL.Avalada(id) return avales[id] == true end
+function FL.VistaDesde(id)
+  local g = FL.G()
+  local mia = g and g.vistas and g.vistas[id]
+  local t = testigos[id]
+  if mia and (not t or mia < t) then t = mia end
+  return t
+end
+local avalPend = {}
+local function ProgramarAval(id)
+  local g = FL.G()
+  if not g or avalPend[id] or type(id) ~= "string" then return end
+  local e = g.libro[id] or (g.prov and g.prov[id] and g.prov[id].e)
+  local mia = g.vistas and g.vistas[id]
+  if not e or e.k ~= "inscr" or e.a == FL.Yo() or not mia then return end      -- sin dato propio no digo nada
+  avalPend[id] = true
+  C_Timer.After(1 + math.random() * 7, function()
+    avalPend[id] = nil
+    if avales[id] then return end                                  -- otro ya ha dicho que la vio a su hora
+    local aHora = mia <= e.t + ATRASO
+    if not aHora and testigos[id] and testigos[id] <= mia then return end      -- otro la vio antes que yo
+    FL.Mandar("CV", aHora and id or (id .. "^" .. mia), "GUILD")
+    if aHora then avales[id] = true end
+  end)
+end
+function FL.PreguntarAvales(id) FL.Mandar("CP", id, "GUILD") end
+local function AlPreguntaAvales(datos, de)
+  if not FL.G() or not FL.EnHermandad(de) or #datos > 600 then return end
+  for i, id in ipairs(FL.Partir(datos, "`")) do if i <= 10 then ProgramarAval(id) end end
+end
+-- Me llega un sello: si mi dato lo mejora (la vi a su hora, o antes de lo que dice), lo digo.
+function FL.AlSello(s)
+  local g = FL.G()
+  local e = g and s and g.libro[s.x]
+  local mia = e and g.vistas and g.vistas[s.x]
+  if not mia then return end
+  local t = (type(s.l) == "number" and s.l < s.t) and s.l or s.t
+  if mia <= e.t + ATRASO or mia < t - 60 then ProgramarAval(s.x) end
+end
+
 local function AlApuntes(datos, de)
   local oficial = FL.EsOficial(de)
   local nuevos = 0
@@ -474,6 +527,7 @@ local function AlApuntes(datos, de)
     if e and not oficial and (e.k ~= "inscr" or e.a ~= de) then e = nil; FL.Diag("apuntesRechazados", de) end
     local nuevo = e and FL.Guardar(e)
     if nuevo then nuevos = nuevos + 1 end
+    if nuevo and e.k == "inscr" and e.a == de and FL.SellarSiAtrasada then FL.SellarSiAtrasada(e) end
     -- «siguen llegando» solo si lo que llega es nuevo: un bloque repetido no debe retrasar 45 s la petición del historial
     if e and oficial then autores[e.a] = true; llegados[e.a] = GetTime(); if nuevo then recibidos[e.a] = GetTime() end end
   end
@@ -511,7 +565,9 @@ function FL.CalendarioParaPasar()
   local c = FL.Calcular()
   local prov = Prestado()
   local todos = {}
-  for _, e in ipairs(c.lista) do if (e.k == "evento" or e.k == "inscr") and not c.anuladas[e.id] then todos[#todos + 1] = e end end
+  for _, e in ipairs(c.lista) do
+    if (e.k == "evento" or e.k == "inscr") and not c.anuladas[e.id] then todos[#todos + 1] = e.sellada and g.libro[e.id] or e end      -- lo sellado se pasa como es en el libro
+  end
   for id, x in pairs(prov) do
     local e = x.e
     if not g.libro[id] and FL.Valido(e) and (e.k == "evento" or e.k == "inscr") and e.t >= (c.corte or 0) then todos[#todos + 1] = e end
@@ -619,12 +675,13 @@ local function AlCalendario(datos, de)
     if e and FL.Valido(e) and (e.k == "evento" or e.k == "inscr") and e.t >= corte and e.t <= time() + 600 and not g.libro[e.id] then
       if e.k == "inscr" and e.a == de then
         -- su propia inscripción, de su mano: vale como siempre
-        if FL.Guardar(e) then nuevos = nuevos + 1 end
+        if FL.Guardar(e) then nuevos = nuevos + 1; if FL.SellarSiAtrasada then FL.SellarSiAtrasada(e) end end
       elseif e.k == "evento" or e.p[1] == e.a then
         local x = prov[e.id]
         if not x then
           if cuenta < 400 then
             prov[e.id] = { e = e, visto = time() }
+            FL.AnotarLlegada(e)
             cuenta = cuenta + 1; nuevos = nuevos + 1
           end
         elseif FL.Serializar(x.e) == FL.Serializar(e) then
@@ -640,6 +697,22 @@ local function AlCalendario(datos, de)
   -- Si después de esto sigo teniendo algo que él no ha mandado, lo paso yo (así todos acaban con lo mismo).
   local _, mia = FL.CalendarioParaPasar()
   if suya and mia ~= suya and not (calVisto[mia] and GetTime() - calVisto[mia] < 60) then ProgramarCalendario() end
+end
+
+-- Avales de otro miembro (nunca del propio autor de la inscripción).
+local function AlAvales(datos, de)
+  if not FL.G() or not FL.EnHermandad(de) or #datos > 2000 then return end
+  local ahora = time()
+  for _, s in ipairs(FL.Partir(datos, "`")) do
+    local id, t = s:match("^(.-)%^(%d+)$")
+    id = id or s
+    if id ~= "" and id:sub(1, #de + 1) ~= de .. "#" then
+      t = tonumber(t)
+      if not t then avales[id] = true
+      elseif t <= ahora + 600 and (not testigos[id] or t < testigos[id]) then testigos[id] = t end
+      if FL.RevisarSello then FL.RevisarSello(id) end
+    end
+  end
 end
 
 -- Firma de una banda (de su autor o reenviada por cualquiera): se guarda y se comprueba al enseñar.
@@ -658,6 +731,7 @@ function FL.LimpiarPrestado()
   for id, x in pairs(prov) do
     if g.libro[id] or type(x) ~= "table" or not x.e or (x.e.t or 0) < corte or time() - (x.visto or 0) > 14 * 86400 then prov[id] = nil; FL.cambios = FL.cambios + 1 end
   end
+  if g.vistas then for id, t in pairs(g.vistas) do if time() - t > 30 * 86400 then g.vistas[id] = nil end end end
 end
 
 FL.Evento("PLAYER_ENTERING_WORLD", function()
@@ -934,6 +1008,7 @@ local Guardar0 = FL.Guardar
 function FL.Guardar(e)
   local nuevo = Guardar0(e)
   if nuevo and e.k ~= "inscr" then libroT = GetTime() end
+  if nuevo and e.k == "inscr" then FL.AnotarLlegada(e) elseif nuevo and e.k == "sello" then FL.AlSello(e) end
   return nuevo
 end
 
@@ -1139,6 +1214,8 @@ Atender = function(tipo, datos, de)
   elseif tipo == "CQ" then AlPedirCalendario(datos, de)
   elseif tipo == "CE" then AlCalendario(datos, de)
   elseif tipo == "CF" then AlFirma(datos, de)
+  elseif tipo == "CV" then AlAvales(datos, de)
+  elseif tipo == "CP" then AlPreguntaAvales(datos, de)
   elseif tipo == "F" then
     local f = FL.DeserializarFicha(datos)
     if f then relevadas[f.clave] = GetTime() end

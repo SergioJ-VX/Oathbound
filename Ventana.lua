@@ -423,7 +423,7 @@ vistas.menu = { entera = true, construir = function(v, c)
   p.linea = UI.Texto(q, "GameFontHighlightSmall", 560); p.linea:SetPoint("TOPLEFT", 18, -156); p.linea:SetWordWrap(false)
   -- cuatro cifras
   v.cifras = {}
-  for i, k in ipairs({ { "ep", L["Esfuerzo (EP)"], "clasif" }, { "gp", L["Botín (GP)"], "clasif" }, { "asist", L["Asistencia"], "clasif" }, { "lista", L["En tu lista"], "inicio" } }) do
+  for i, k in ipairs({ { "ep", L["Esfuerzo (EP)"], "clasif" }, { "gp", L["Botín (GP)"], "clasif" }, { "asist", L["Asistencia"], "clasif" }, { "lista", L["Objetos en tu lista"], "inicio" } }) do
     local f = CreateFrame("Button", nil, c); f:SetSize(218, 62); f:SetPoint("TOPLEFT", 16 + (i - 1) * 227, -214)
     UI.PanelPulsable(f)
     f.n = UI.Texto(f, "GameFontNormalHuge", 170); f.n:SetPoint("TOPLEFT", 14, -9)
@@ -477,7 +477,9 @@ end, actualizar = function(v)
   -- cifras
   v.cifras.ep.n:SetText(FL.Num(j.ep, 1)); v.cifras.gp.n:SetText(FL.Num(j.gpTotal, 1))
   v.cifras.asist.n:SetText(j.asist and (FL.Num(j.asist * 100) .. " %") or "-")
-  v.cifras.lista.n:SetText(tostring(#(FL.PlanDeseos())))
+  local nLista = #(FL.PlanDeseos())
+  v.cifras.lista.n:SetText(tostring(nLista))
+  v.cifras.lista.t:SetText(nLista == 1 and L["Objeto en tu lista"] or L["Objetos en tu lista"])
   -- últimos repartos
   local l = {}
   for i = #c.lista, 1, -1 do
@@ -1469,6 +1471,7 @@ end
 local cal = { banda = nil, dia = nil, hora = 21, min = 0, mes = 0, plazas = nil }   -- formulario de oficiales
 local ESTADO_COLOR = { si = "ff66d19e", reserva = "ffffc44d", no = "ffff7f50" }
 local ESTADO_TEXTO = { si = L["vas"], reserva = L["en reserva"], no = L["no vas"] }
+local ordenRaids = {}   -- [id de la banda del calendario] = 1 para la próxima, 2 para la siguiente...
 -- Tabla de apuntados: una fila por papel y, si hay, otra de reserva y otra de los que no van.
 local TABLA_X, TABLA_COL, TABLA_ANCHO, TABLA_ALTO = 156, 2, 224, 22
 local FILAS_PAPEL = { { "tank", L["Tanques"], { 0.30, 0.55, 0.85 } }, { "heal", L["Sanadores"], { 0.40, 0.82, 0.62 } }, { "dps", L["Daño"], { 1, 0.42, 0.12 } } }
@@ -1564,9 +1567,17 @@ vistas.calendario = { construir = function(v, c)
   v.lista = Lista(c, "OathboundCalLista", 104, function(f)
     TarjetaBanda(f, CAL_LISTA, 104)
     f.l3 = UI.Texto(f, "GameFontHighlightSmall", CAL_LISTA - 24); f.l3:SetPoint("TOPLEFT", 12, -54); f.l3:SetWordWrap(false)
+    -- el orden de un vistazo: 1 = la próxima, 2 = la siguiente... (las pasadas y canceladas no llevan número)
+    f.t:SetWidth(CAL_LISTA - 24 - 44); f.l1:SetWidth(CAL_LISTA - 24 - 44)   -- sitio para el número
+    f.numF = CreateFrame("Frame", nil, f); f.numF:SetSize(36, 36); f.numF:SetPoint("TOPRIGHT", -8, -8)
+    UI.Redondo(f.numF, 0.04, 0.04, 0.05, 0.88, 4)
+    f.num = UI.Texto(f.numF, "GameFontNormalHuge", 36); f.num:SetPoint("CENTER", 0, 0); f.num:SetJustifyH("CENTER"); f.num:SetWordWrap(false); UI.LetraTitulo(f.num, 24)
     f:SetScript("OnClick", function(self) eventoSel = self.id; editando = nil; nuevaBanda = false; FL.Refrescar() end)
   end, function(f, x)
     f.id = x.id
+    local n = ordenRaids[x.id]
+    f.numF:SetShown(n ~= nil)
+    f.num:SetText(n and UI.Color("ffff8a3c", tostring(n)) or "")
     local mia = FL.MiInscripcion(x)
     f:Tarjeta(x.banda, FL.DiaSemana(x.cuando) .. " " .. FL.Fecha(x.cuando),
       mia and UI.Color(ESTADO_COLOR[mia.estado], (ESTADO_TEXTO[mia.estado]:gsub("^%l", string.upper))) or UI.Color("ffffc44d", (L["sin apuntar"]:gsub("^%l", string.upper))),
@@ -1675,7 +1686,7 @@ vistas.calendario = { construir = function(v, c)
         if b.estado == "no" then b:SetText(L["No voy"]) end
       end
     end
-    f.editar:SetShown(d.tipo == "banner" and d.oficial == true); f.cancelar:SetShown(d.tipo == "banner" and d.oficial == true)
+    f.editar:SetShown(d.tipo == "banner" and d.oficial == true and not d.cerrada); f.cancelar:SetShown(d.tipo == "banner" and d.oficial == true and not d.cerrada)
     f.repetir:SetShown(d.tipo == "banner" and d.oficial == true); f.copiar:SetShown(d.tipo == "banner" and d.oficial == true)
   end)
   Ancla(v.detalle.s, CAL_LISTA + 20, -8, -30, 8, W - CAL_LISTA - 38)
@@ -1787,6 +1798,11 @@ end, actualizar = function(v)
   local hay = false
   for _, x in ipairs(eventos) do if x.id == eventoSel then hay = true end end
   if not hay then eventoSel = eventos[1] and eventos[1].id or nil end
+  wipe(ordenRaids)
+  local n, limite = 0, time() - 6 * 3600
+  for _, x in ipairs(eventos) do      -- ya vienen por fecha
+    if not x.cancelado and (x.cuando or 0) > limite then n = n + 1; ordenRaids[x.id] = n end
+  end
   v.lista:Poner(eventos)
   local d = {}
   local x
@@ -1799,10 +1815,11 @@ end, actualizar = function(v)
       or L["No hay bandas programadas. Las crean los oficiales; cuando haya una, te sale aquí y en la portada."]), alto = 44 }
   else
     local mia = FL.MiInscripcion(x)
-    d[#d + 1] = { tipo = "banner", texto = x.banda, retrato = RetratoBanda(x.banda), alto = 112, evento = x.id, oficial = of and not x.cancelado,
+    d[#d + 1] = { tipo = "banner", texto = x.banda, retrato = RetratoBanda(x.banda), alto = 112, evento = x.id, oficial = of and not x.cancelado, cerrada = FL.EventoCerrado(x),
       sub = FL.DiaSemana(x.cuando) .. " " .. FL.Fecha(x.cuando) .. UI.Color("ffb4bdc9", (L["  ·  %d plazas"]):format(x.plazas or 0)) }
     local l = {}
-    if x.cancelado then l[#l + 1] = UI.Color("ffff5555", L["Cancelada."]) end
+    if x.cancelado then l[#l + 1] = UI.Color("ffff5555", L["Cancelada."])
+    elseif FL.EventoCerrado(x) then l[#l + 1] = UI.Color("ffb4bdc9", L["Raid pasada: ya no admite cambios ni inscripciones."]) end
     l[#l + 1] = (L["|cffffffff%d|r de |cffffffff%d|r plazas cubiertas%s"]):format(#x.si, x.plazas, x.huecos > 0 and (L[" · quedan %d"]):format(x.huecos) or UI.Color("ffffc44d", L[" · completa: los nuevos van a reserva"]))
     if x.nota and x.nota ~= "" then l[#l + 1] = UI.Color("ffdfe4ea", x.nota) end
     l[#l + 1] = UI.Color("ffb4bdc9", (L["Creada por %s el %s"]):format(FL.Corto(x.creador), FL.Fecha(x.creado, true)))
@@ -1952,7 +1969,8 @@ end, actualizar = function(v)
   d[1]:Poner("+" .. N(r.epJefe), L["por cada jefe muerto"])
   d[2]:Poner("+" .. N(r.epPuntual), L["por llegar a la hora"])
   local pctRes = tonumber(r.epReserva) or 0
-  d[3]:Poner(N(pctRes) .. " %", pctRes > 0 and L["en reserva y conectado"] or L["en reserva"])
+  if pctRes > 0 then d[3]:Poner(N(pctRes) .. " %", L["en reserva y conectado"])
+  else d[3]:Poner(L["Reserva"], L["sin EP fijo; entras antes en la siguiente"]) end
   d = v.cajas[2].d
   d[1]:Poner("+" .. Coste("INVTYPE_CHEST"), L["un pecho"])
   d[2]:Poner("+" .. Coste("INVTYPE_FINGER"), L["un anillo"])
@@ -1972,8 +1990,8 @@ end, actualizar = function(v)
     (c.topeEP or 0) > 0 and (L["· Tope de %s EP: lo que gana en %s semanas quien viene a todo."]):format(N(c.topeEP), N(r.topeSemanas or 0)) or L["· Sin tope de EP."],
     (L["· Todos empiezan con %s GP. Con menos de %s EP vas detrás."]):format(N(r.baseGP), N(r.minEP)),
     (L["· Cada miércoles a las %s, los EP y los GP bajan un %s %%."]):format(date("%H:%M", FL.ProximoReinicio()), N(r.decay)),
-    pctRes > 0 and (L["· Reserva (%s %% del EP): apuntado en «Reserva», o con «Voy» sin hueco, y conectado."]):format(N(pctRes))
-      or L["· La reserva no da puntos. Quien descansa entra el primero en la siguiente raid."],
+    pctRes > 0 and (L["· Reserva (%s %% del EP): apuntado en «Reserva», o con «Voy» sin hueco, y conectado. Quien descansa entra el primero en la siguiente raid."]):format(N(pctRes))
+      or L["· La reserva no suma puntos sola: un administrador puede dar un pequeño extra. Quien descansa entra el primero en la siguiente raid."],
     L["· Asistencia: solo es falta poner «Voy» y no aparecer cuando había plazas libres."],
     "",
     G(L["Reparto"]),
@@ -2324,7 +2342,7 @@ end }
 local adm = { sub = "reglas" }
 vistas.admin = { construir = function(v, c)
   v.subs = {}
-  for i, s in ipairs({ { "reglas", L["Reglas"] }, { "roles", L["Roles"] }, { "addon", L["Quién tiene el addon"] } }) do
+  for i, s in ipairs({ { "reglas", L["Reglas"] }, { "roles", L["Roles"] }, { "addon", L["Quién tiene el addon"] }, { "rota", L["Rotación (prueba)"] }, { "reserva", L["Reserva"] } }) do
     local b = UI.Chip(c, s[2], function() adm.sub = s[1]; FL.Refrescar() end)
     v.subs[s[1]] = b; v.ordenSubs = v.ordenSubs or {}; v.ordenSubs[i] = b
   end
@@ -2498,8 +2516,176 @@ vistas.admin = { construir = function(v, c)
   v.addon = CreateFrame("Frame", nil, c); v.addon:SetPoint("TOPLEFT", 0, -32); v.addon:SetPoint("BOTTOMRIGHT")
   v.addonS = UI.Desplazable(v.addon, "OathboundAdmAddon"); Ancla(v.addonS, 10, -6, -30, 8, W - 30)
   v.addonT = UI.Texto(v.addonS.contenido, "GameFontHighlightSmall", W - 40); v.addonT:SetPoint("TOPLEFT", 4, -4); v.addonT:SetSpacing(3)
+  -- rotación (de prueba): tabla con el roster, la asistencia y a quién le tocaría descansar en la próxima banda. Solo se mira.
+  -- (se construye la primera vez que se abre, para no cargar a quien no la mira)
+  function v.ConstruirRota()
+  v.rota = CreateFrame("Frame", nil, c); v.rota:SetPoint("TOPLEFT", 0, -32); v.rota:SetPoint("BOTTOMRIGHT")
+  v.rotaBandas = {}
+  for i, b in ipairs(FL.BANDAS) do
+    v.rotaBandas[i] = UI.Chip(v.rota, b.nombre, function() adm.banda = i; FL.Refrescar() end)
+  end
+  v.rotaInfo = UI.Texto(v.rota, "GameFontHighlightSmall", W - 20); v.rotaInfo:SetPoint("TOPLEFT", 10, -34); v.rotaInfo:SetJustifyH("LEFT"); v.rotaInfo:SetSpacing(3)
+  local COL = { { 30, L["Nombre"] }, { 186, L["Papel"] }, { 262, L["Roster"] }, { 352, L["Asistencia"] }, { 446, L["Jugadas"] }, { 510, L["Último descanso"] }, { 620, L["Próxima banda"] }, { 712, L["Por qué"] } }
+  for i, col in ipairs(COL) do
+    local t = UI.Texto(v.rota, "GameFontDisableSmall", (COL[i + 1] and COL[i + 1][1] or (W - 30)) - col[1] - 8); t:SetPoint("TOPLEFT", 8 + col[1], -76); t:SetJustifyH("LEFT"); t:SetWordWrap(false); t:SetText(col[2])
+  end
+  v.listaRota = Lista(v.rota, "OathboundAdmRota", 34, function(f)
+    Resaltar(f)
+    f.bg = UI.Fondo(f, 1, 1, 1, 0.03)
+    f.clase = f:CreateTexture(nil, "ARTWORK"); f.clase:SetSize(20, 20); f.clase:SetPoint("LEFT", 4, 0)
+    f.nombre = UI.Texto(f, "GameFontHighlight", 150); f.nombre:SetPoint("LEFT", 30, 0); f.nombre:SetWordWrap(false)
+    f.papel = UI.Texto(f, "GameFontHighlightSmall", 72); f.papel:SetPoint("LEFT", 186, 0)
+    f.plaza = UI.Insignia(f); f.plaza:SetPoint("LEFT", 262, 0)
+    f.asist = UI.Texto(f, "GameFontHighlightSmall", 90); f.asist:SetPoint("LEFT", 352, 0)
+    f.n = UI.Texto(f, "GameFontHighlight", 50); f.n:SetPoint("LEFT", 446, 0)
+    f.ult = UI.Texto(f, "GameFontHighlightSmall", 106); f.ult:SetPoint("LEFT", 510, 0)
+    f.toca = UI.Insignia(f); f.toca:SetPoint("LEFT", 620, 0)
+    f.motivo = UI.Texto(f, "GameFontDisableSmall", W - 30 - 716); f.motivo:SetPoint("LEFT", 712, 0); f.motivo:SetJustifyH("LEFT"); f.motivo:SetMaxLines(2)
+    f:SetScript("OnEnter", function(self)
+      if not self.tip then return end
+      GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+      GameTooltip:AddLine(self.tipTitulo or "", 1, 1, 1)
+      GameTooltip:AddLine(self.tip, 0.85, 0.85, 0.85, true)
+      GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  end, function(f, d)
+    UI.PonerIconoClase(f.clase, FL.ClaseDe(d.clave))
+    f.nombre:SetText(FL.Color(d.clave))
+    f.papel:SetText(FL.NOMBRE_PAPEL[d.papel or ""] or UI.Color("ff8a94a0", "?"))
+    local PC = { fijo = "ff66d19e", reserva = "ffffc44d", prueba = "ff6fa8ff", fuera = "ffa0a0a0" }
+    f.plaza:Poner(d.plaza and FL.PLAZA_NOMBRE[d.plaza] or nil, PC[d.plaza or ""] or "ffa0a0a0")
+    f.asist:SetText(d.asist and ("%d %% (%d/%d)"):format(d.asist * 100 + 0.5, d.nNoches, d.nNoches + d.faltas) or UI.Color("ff8a94a0", "-"))
+    f.n:SetText(d.n and tostring(d.n) or UI.Color("ff8a94a0", "-"))
+    f.ult:SetText(d.ult or "")
+    local V = { descansa = { L["Descansa"], "ffff7f50" }, juega = { L["Juega"], "ff66d19e" }, reserva = { L["Se ofrece"], "ffffc44d" }, no = { L["No va"], "ffa0a0a0" },
+      tarde = { L["Fuera de plazo"], "ffffc44d" }, sinpapel = { L["Sin papel"], "ffd08cff" } }
+    local ver = V[d.estado or ""]
+    f.toca:Poner(ver and ver[1] or nil, ver and ver[2] or "ffa0a0a0")
+    f.motivo:SetText(d.motivo or (d.hayProx and UI.Color("ff8a94a0", L["Sin responder."]) or ""))
+    f.tip, f.tipTitulo = d.motivo, FL.Corto(d.clave)
+  end)
+  Ancla(v.listaRota.s, 8, -92, -30, 26, W - 30)
+  local pie = UI.Texto(v.rota, "GameFontDisableSmall", W - 20); pie:SetPoint("BOTTOMLEFT", 10, 8); pie:SetWordWrap(false)
+  pie:SetText(L["Vista de prueba, solo para administradores: no cambia quién entra ni quién queda en reserva, y no avisa a nadie."])
+  end
+  -- reserva a mano: quién estuvo en reserva en cada raid y un botón para darle puntos (se construye al abrirla)
+  function v.ConstruirReserva()
+    v.res = CreateFrame("Frame", nil, c); v.res:SetPoint("TOPLEFT", 0, -32); v.res:SetPoint("BOTTOMRIGHT")
+    local nota = UI.Texto(v.res, "GameFontHighlightSmall", W - 20); nota:SetPoint("TOPLEFT", 10, -6); nota:SetJustifyH("LEFT"); nota:SetSpacing(3)
+    nota:SetText(L["Quién estuvo en reserva en las raids de los últimos 60 días. Tú decides a quién darle puntos: el addon no los da solo. Lo sugerido es el 10 % de lo que ganó esa noche quien estuvo dentro. «Conectado en 11 de 13» = en cuántos jefes muertos seguía conectado con ese personaje (con otro personaje cuenta como desconectado)."])
+    v.resVacio = UI.Texto(v.res, "GameFontDisable", W - 20); v.resVacio:SetPoint("TOPLEFT", 10, -70); v.resVacio:SetText(L["Nadie estuvo en reserva en las raids de los últimos 60 días."])
+    v.listaRes = Lista(v.res, "OathboundAdmReserva", function(d) return d.raid and 28 or 28 end, function(f)
+      Resaltar(f)
+      f.bg = UI.Fondo(f, 1, 1, 1, 0.03)
+      f.raid = UI.Texto(f, "GameFontNormal", W - 60); f.raid:SetPoint("LEFT", 6, 0); f.raid:SetJustifyH("LEFT"); f.raid:SetWordWrap(false)
+      f.clase = f:CreateTexture(nil, "ARTWORK"); f.clase:SetSize(20, 20); f.clase:SetPoint("LEFT", 20, 0)
+      f.nombre = UI.Texto(f, "GameFontHighlight", 165); f.nombre:SetPoint("LEFT", 46, 0); f.nombre:SetWordWrap(false)
+      f.como = UI.Texto(f, "GameFontHighlightSmall", 215); f.como:SetPoint("LEFT", 215, 0); f.como:SetWordWrap(false)
+      f.con = UI.Texto(f, "GameFontHighlightSmall", 165); f.con:SetPoint("LEFT", 436, 0); f.con:SetWordWrap(false)
+      f.sug = UI.Texto(f, "GameFontHighlight", 80); f.sug:SetPoint("LEFT", 606, 0); f.sug:SetWordWrap(false)
+      f.dado = UI.Texto(f, "GameFontHighlightSmall", 120); f.dado:SetPoint("LEFT", 690, 0); f.dado:SetWordWrap(false)
+      f.dar = UI.Boton(f, L["Dar"], 80, 20, function()
+        local e, err = FL.DarReserva(f.idEvento, f.clave)
+        if not e then FL.Msg(err) end
+      end)
+      f.dar:SetPoint("LEFT", 690, 0)
+    end, function(f, d)
+      local r = d.raid ~= nil
+      f.raid:SetShown(r); f.bg:SetAlpha(r and 0 or 1)
+      f.clase:SetShown(not r); f.nombre:SetShown(not r); f.como:SetShown(not r); f.sug:SetShown(not r); f.con:SetShown(not r)
+      if r then
+        f.dado:Hide(); f.dar:Hide()
+        f.raid:SetText(UI.Color("ffff8a3c", d.raid.banda .. " · " .. FL.DiaSemana(d.raid.cuando) .. " " .. FL.Fecha(d.raid.cuando))
+          .. UI.Color("ffc0c8d2", "  ·  " .. (d.raid.dados and L["a dados"] or (L["Sugerido"] .. ": +" .. FL.Num(d.raid.sugerido) .. " EP"))))
+        return
+      end
+      f.idEvento, f.clave = d.R.id, d.g.clave
+      UI.PonerIconoClase(f.clase, FL.ClaseDe(d.g.clave))
+      f.nombre:SetText(FL.Color(d.g.clave))
+      local g = d.g
+      if g.tarde then
+        f.como:SetText(UI.Color("ffffc44d", ((g.como == "reserva" and L["«Reserva» a mitad (+%d min)"] or L["«Voy» a mitad (+%d min)"])):format(math.floor(g.tarde / 60 + 0.5))))
+      else
+        f.como:SetText(g.como == "reserva" and L["En «Reserva» desde antes"] or (d.R.llena and L["Tenía «Voy» y descansó"] or L["Puso «Voy» y no entró"]))
+      end
+      if not g.vistos then f.con:SetText(UI.Color("ff8a94a0", L["Conexión: sin datos"]))
+      else
+        local todo, nada = g.vistos >= d.R.jefes, g.vistos == 0
+        f.con:SetText(UI.Color(todo and "ff66d19e" or nada and "ffff7a7a" or "ffffc44d", (L["Conectado en %d de %d"]):format(g.vistos, d.R.jefes)))
+      end
+      f.sug:SetText(d.R.dados and UI.Color("ff8a94a0", L["a dados"]) or ("+" .. FL.Num(d.R.sugerido) .. " EP"))
+      f.dado:SetShown(d.g.dado ~= nil); f.dar:SetShown(d.g.dado == nil and not d.R.dados)
+      if d.g.dado then f.dado:SetText(UI.Color("ff66d19e", (L["Dado: +%s EP"]):format(FL.Num(d.g.dado)))) end
+    end)
+    Ancla(v.listaRes.s, 8, -62, -30, 8, W - 30)
+  end
 end, actualizar = function(v)
   for k, b in pairs(v.subs) do b:Activar(k == adm.sub) end
+  if adm.sub == "reserva" and not v.res then v.ConstruirReserva() end
+  if v.res then v.res:SetShown(adm.sub == "reserva") end
+  if adm.sub == "reserva" then
+    UI.FilaChips(v.ordenSubs, 8, -6)
+    v.roles:Hide(); v.reglas:Hide(); v.addon:Hide(); if v.rota then v.rota:Hide() end
+    local filas = {}
+    for _, R in ipairs(FL.ReservaRaids()) do
+      filas[#filas + 1] = { raid = R }
+      for _, g in ipairs(R.gente) do filas[#filas + 1] = { R = R, g = g } end
+    end
+    v.resVacio:SetShown(#filas == 0)
+    v.listaRes:Poner(filas)
+    return
+  end
+  if adm.sub == "rota" and not v.rota then v.ConstruirRota() end
+  if v.rota then v.rota:SetShown(adm.sub == "rota") end
+  if adm.sub == "rota" then
+    UI.FilaChips(v.ordenSubs, 8, -6)
+    v.roles:Hide(); v.reglas:Hide(); v.addon:Hide()
+    local R = FL.Rotacion()
+    if not adm.banda then      -- de entrada, la banda con la raid más cercana
+      local mejor
+      for i, B in ipairs(R.bandas) do if B.prox and (not mejor or B.prox.x.cuando < R.bandas[mejor].prox.x.cuando) then mejor = i end end
+      adm.banda = mejor or 1
+    end
+    for i, b in ipairs(v.rotaBandas) do b:Activar(i == adm.banda) end
+    UI.FilaChips(v.rotaBandas, 8, -4)
+    local B = R.bandas[adm.banda]
+    local diez = (B.tam or 20) <= 10
+    local regla = L["Descansa quien más raids lleva jugadas desde su último descanso, entre los de su papel. En un empate, dados."]
+    local P = B.prox
+    if P then
+      local sobra = {}
+      for _, p in ipairs(FL.PAPELES) do
+        sobra[#sobra + 1] = ("%s %d/%d"):format(FL.PAPEL_PLURAL[p], (B.cupo[p] or 0) + (P.sobra[p] or 0), B.cupo[p] or 0)
+      end
+      v.rotaInfo:SetText(UI.Color("ffff8a3c", FL.TextoEvento(P.x)) .. "  ·  " .. (P.cerrada and L["lista cerrada"] or (L["la lista se cierra el %s %s"]):format(FL.DiaSemana(P.cierre), FL.Fecha(P.cierre)))
+        .. "  ·  " .. L["«Voy» por papel: "] .. table.concat(sobra, ", ") .. "\n" .. UI.Color("ffc0c8d2", regla))
+    else
+      v.rotaInfo:SetText(UI.Color("ffff8a3c", L["No hay ninguna banda de estas en el calendario."]) .. "  " .. (L["Raids contadas: %d."]):format(B.raids) .. "\n" .. UI.Color("ffc0c8d2", regla))
+    end
+    local ORD = { descansa = 1, juega = 2, tarde = 3, sinpapel = 4, reserva = 5, no = 6 }
+    local PES = { tank = 1, heal = 2, dps = 3 }
+    local filas = {}
+    for _, x in ipairs(R.gente) do
+      local e = B.est[x.clave]
+      local pc = P and P.porClave[x.clave]
+      local papel = (diez and x.papelGrupo) or x.papel
+      filas[#filas + 1] = { clave = x.clave, papel = papel, plaza = x.plaza, asist = x.asist, nNoches = x.nNoches, faltas = x.faltas,
+        n = e and e.n or 0, nOrd = e and e.n or 0, hayProx = P ~= nil,
+        ult = (e and e.falla and UI.Color("ffff7f50", L["falló sin avisar"])) or (e and e.ult > 0 and ((B.raids - e.ult) == 0 and L["la última raid"] or ((B.raids - e.ult) == 1 and L["hace 1 raid"]) or (L["hace %d raids"]):format(B.raids - e.ult))) or UI.Color("ff8a94a0", L["nunca"]),
+        estado = pc and pc.estado, motivo = pc and pc.motivo }
+    end
+    table.sort(filas, function(a, b)
+      local x, y = PES[a.papel or ""] or 4, PES[b.papel or ""] or 4
+      if x ~= y then return x < y end
+      x, y = ORD[a.estado or ""] or 7, ORD[b.estado or ""] or 7
+      if x ~= y then return x < y end
+      if a.nOrd ~= b.nOrd then return a.nOrd > b.nOrd end
+      return a.clave < b.clave
+    end)
+    v.listaRota:Poner(filas)
+    return
+  end
   UI.FilaChips(v.ordenSubs, 8, -6)
   v.roles:SetShown(adm.sub == "roles"); v.reglas:SetShown(adm.sub == "reglas"); v.addon:SetShown(adm.sub == "addon")
   local g = FL.G()
@@ -2892,6 +3078,7 @@ end
 
 function FL.Mostrar(cual)
   if not FL.db then return end
+  if FL.PrecargarObjetos then FL.PrecargarObjetos() end
   wipe(FL.cuadro)
   if not F then Construir() end
   UI.RepasarLetra()
@@ -2987,7 +3174,16 @@ function FL.Refrescar(espera)
 end
 
 local objetosPendientes = false
-FL.Evento("GET_ITEM_INFO_RECEIVED", function()
+FL.Evento("GET_ITEM_INFO_RECEIVED", function(id)
+  -- Un objeto de banda del que ya se enseñaba el nombre y el nivel recordados: no hay nada nuevo que pintar
+  -- (con el reparto abierto se repinta siempre: ahí cuenta también si la pieza es de tanque, que llega con el objeto)
+  local rep = _G.OathboundReparto
+  if type(id) == "number" and FL.ObjetoBanda and FL.ObjetoBanda(id) and FL.db and not (rep and rep:IsShown()) then
+    local conocido = FL.NivelRecordado(id) ~= nil
+    local Info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local nombre, _, _, ilvl = Info(id)
+    if nombre and not FL.RecordarObjeto(id, nombre, ilvl) and conocido then return end
+  end
   local rv = _G.OathboundReparto
   if objetosPendientes or not ((F and F:IsShown()) or (rv and rv:IsShown())) then return end
   objetosPendientes = true

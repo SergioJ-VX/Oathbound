@@ -6,14 +6,20 @@ local _, FL = ...
 local time = FL.Tiempo   -- la hora del servidor (Nucleo.lua)
 local L = FL.L
 
-FL.TIPOS = { ep = true, gp = true, anula = true, reglas = true, rol = true, inicio = true, enlace = true, evento = true, inscr = true, plaza = true }
+FL.TIPOS = { ep = true, gp = true, anula = true, reglas = true, rol = true, inicio = true, enlace = true, evento = true, inscr = true, plaza = true, jugaron = true, conect = true, sello = true }
+-- «sello»: un oficial deja constancia de cuándo le llegó de verdad una inscripción que traía una fecha atrasada
+-- (x = id de la inscripción). Desde entonces esa inscripción cuenta con la hora del sello, no con la que decía.
+-- «conect»: quién de los apuntados que no estaban dentro seguía conectado al morir un jefe (b, x = banda del
+-- calendario, n = jefe, p = gente; p puede faltar). Solo se enseña al administrador en la lista de reserva.
+-- «jugaron»: quién estuvo dentro de una banda a dados (b, x = banda del calendario, p = gente). No mueve puntos ni
+-- asistencia: solo lo lee la vista de rotación. Las versiones anteriores lo guardan y lo pasan sin usarlo.
 -- inicio = hermandad registrada; enlace = apunte antiguo (0.3.8-0.8.1) de informe externo, ya sin uso pero aceptado;
 -- evento = banda en el calendario (b banda, l fecha y hora, v plazas, m nota, x id del evento si es cambio, z "cancelado");
 -- inscr = inscripción propia a un evento (p = {yo}, x = id del evento, z = si | reserva | no, n nota). La puede apuntar cualquiera.
 -- plaza = sitio de alguien en el roster de raid (p = {quien}, z = fijo | reserva | prueba | fuera, r papel, s segunda función, o grupo de 10: A o B
 --   con la letra del papel que hace allí si es otro). Manda el último de cada persona; lo ven los oficiales (ver Roster.lua).
 -- Lo que deja sin efecto «Empezar de cero» (ver FL.Calcular): lo que se genera jugando o probando, no la configuración.
-FL.BORRABLE = { ep = true, gp = true, anula = true, enlace = true, evento = true, inscr = true }
+FL.BORRABLE = { ep = true, gp = true, anula = true, enlace = true, evento = true, inscr = true, jugaron = true, conect = true, sello = true }
 FL.ESTADOS_INSCR = { si = true, reserva = true, no = true }
 
 FL.REGLAS_BASE = {
@@ -50,7 +56,7 @@ FL.REGLAS_AYUDA = {
   topeEP = L["Tope fijo en EP, por si no quieres el automático (0 = automático)."],
   epJefe = L["EP que gana cada presente por cada jefe muerto."],
   epPuntual = L["EP por estar en la banda a la hora del inicio."],
-  epReserva = L["Quien se apuntó en reserva y está conectado y disponible fuera de la banda cobra este porcentaje de lo que gana la banda: de cada jefe y de la puntualidad. Con 0, la reserva no da puntos; con 50, media banda."],
+  epReserva = L["Quien se apuntó en reserva y está conectado y disponible fuera de la banda cobra este porcentaje de lo que gana la banda: de cada jefe y de la puntualidad. Con 0, la reserva no cobra sola: un administrador puede darle un extra a mano (Administración > Reserva)."],
   minEP = L["Quien no llega a este EP va detrás de los que sí llegan, sea cual sea su prioridad."],
   os = L["Lo que cuesta un objeto pedido para la segunda especialización, en % del precio normal."],
   rangoOficial = L["Los rangos 0 a este número cuentan como oficiales si un administrador no ha dicho otra cosa (0 = maestro)."],
@@ -155,6 +161,35 @@ function FL.CostePorMotivo(info, motivo)
 end
 
 local cacheInfo = {}     -- por id, solo cuando el juego ya ha dado nombre y nivel (no cambian en la sesión)
+-- Lo que el juego tarda en mandar de cada objeto de banda en cada sesión (nombre en el idioma del cliente y nivel, del
+-- que sale el coste en GP) se recuerda: a partir de la segunda vez la lista sale completa y en su idioma desde el
+-- principio. Devuelve true si ha cambiado algo de lo guardado. Si cambia el idioma del juego, los nombres se olvidan.
+function FL.RecordarObjeto(id, nombre, ilvl)
+  local db = FL.db
+  if not db then return false end
+  local idioma = (GetLocale and GetLocale()) or "?"
+  local n = db.nombres
+  if not n or n.idioma ~= idioma then n = { idioma = idioma, de = {} }; db.nombres = n end
+  db.niveles = db.niveles or {}
+  local cambia = false
+  -- lo que ya trae el addon (FL.OBJETOS_NOMBRE, FL.OBJETOS_NIVEL) no se guarda otra vez: solo lo que el juego dé distinto
+  local deSerie = FL.OBJETOS_NOMBRE and FL.OBJETOS_NOMBRE[id]
+  if not deSerie then local o = FL.ObjetoBanda and FL.ObjetoBanda(id); deSerie = o and o.nombre end   -- el de la lista, en inglés
+  if nombre and (n.de[id] or deSerie) ~= nombre then n.de[id] = nombre; cambia = true end
+  local nivelSerie = FL.OBJETOS_NIVEL and FL.OBJETOS_NIVEL[id]
+  if ilvl and ilvl > 0 and (db.niveles[id] or nivelSerie) ~= ilvl then db.niveles[id] = ilvl; cambia = true end
+  return cambia
+end
+function FL.NombreRecordado(id)
+  local n = FL.db and FL.db.nombres
+  if n and n.idioma == ((GetLocale and GetLocale()) or "?") and n.de[id] then return n.de[id] end
+  return FL.OBJETOS_NOMBRE and FL.OBJETOS_NOMBRE[id] or nil
+end
+function FL.NivelRecordado(id)
+  local v = FL.db and FL.db.niveles and FL.db.niveles[id]
+  return v or (FL.OBJETOS_NIVEL and FL.OBJETOS_NIVEL[id]) or nil
+end
+
 function FL.InfoObjeto(enlace)
   if not enlace or enlace == "" then return nil end
   local id = tonumber(tostring(enlace):match("item:(%d+)")) or tonumber(enlace)
@@ -168,7 +203,17 @@ function FL.InfoObjeto(enlace)
   if (not ranura or ranura == "") and db and db.ranuraTexto then
     ranura = RANURA_TEXTO[db.ranuraTexto:match("^([^,]+)") or ""]
   end
-  local r = { id = id, nombre = nombre or (db and db.nombre), link = link, calidad = calidad or (db and db.calidad), ilvl = ilvl,
+  -- El coste en GP sale del nivel de objeto, que el juego tarda en mandar la primera vez de cada sesión: se recuerda
+  -- (solo de los objetos de banda) y así el precio sale al instante.
+  local recordado
+  if db and FL.db then
+    if nombre then FL.RecordarObjeto(id, nombre, ilvl)
+    else
+      recordado = FL.NombreRecordado(id)
+      ilvl = ilvl or FL.NivelRecordado(id)
+    end
+  end
+  local r = { id = id, nombre = nombre or recordado or (db and db.nombre), link = link, calidad = calidad or (db and db.calidad), ilvl = ilvl,
     ranura = ranura, icono = icono or 134400, tipo = tipo, subtipo = subtipo or (db and db.ranuraTexto and db.ranuraTexto:match(", (.+)$")),
     banda = db and db.banda, jefe = db and db.jefe, ranuraTexto = db and db.ranuraTexto }
   if nombre and link then cacheInfo[id] = r end
@@ -279,7 +324,7 @@ function FL.Valido(e)
     if type(e.v) ~= "number" or not e.p or #e.p == 0 then return false end
     if e.v ~= e.v or math.abs(e.v) > 100000 then return false end
   end
-  if e.k == "anula" and type(e.x) ~= "string" then return false end
+  if (e.k == "anula" or e.k == "sello") and type(e.x) ~= "string" then return false end
   if e.k == "reglas" and type(e.c) ~= "table" then return false end
   if e.k == "rol" and (not e.p or #e.p ~= 1 or not FL.ROLES_VALIDOS[e.z or ""]) then return false end
   if e.k == "enlace" and (type(e.m) ~= "string" or not e.m:find("^https?://")) then return false end
@@ -508,6 +553,63 @@ function FL.Calcular()
       lista = quedan
     end
   end
+  -- Calendario sin trampas ni cambios a destiempo. No cuentan ni se enseñan:
+  --  · una inscripción con fecha del futuro (hasta que llegue su hora);
+  --  · una inscripción con fecha atrasada que un oficial selló: cuenta desde la hora del sello, que es la primera
+  --    vez que alguien de la hermandad la vio (campo l del sello) o, si nadie más la vio, cuando le llegó al oficial.
+  --    Si hay varios sellos vale la hora más temprana;
+  --  · inscripciones y cambios de una banda ya cancelada o que empezó hace más de 6 horas.
+  -- Los apuntes siguen guardados (los libros cuadran entre versiones); aquí solo se dejan fuera de la cuenta.
+  do
+    local hora      -- [id de la inscripción] = hora desde la que cuenta
+    for _, e in ipairs(lista) do
+      if e.k == "sello" and not anuladas[e.id] then
+        hora = hora or {}
+        local t = (type(e.l) == "number" and e.l < e.t) and e.l or e.t
+        if not hora[e.x] or t < hora[e.x] then hora[e.x] = t end
+      end
+    end
+    if hora then
+      local quedan, cambia = {}, false
+      for _, e in ipairs(lista) do
+        if e.k == "sello" then
+          -- fuera: ya está leído
+        elseif e.k == "inscr" and hora[e.id] and hora[e.id] > e.t + 900 then
+          local copia = {}
+          for k, v in pairs(e) do copia[k] = v end
+          copia.t, copia.sellada = hora[e.id], e.t
+          quedan[#quedan + 1] = copia; cambia = true
+        else
+          quedan[#quedan + 1] = e
+        end
+      end
+      if cambia then table.sort(quedan, Antes) end
+      lista = quedan
+    end
+    local evs, ahora, quedan = {}, time() + 600, nil
+    for i, e in ipairs(lista) do
+      local fuera = false
+      if e.k == "evento" then
+        if not anuladas[e.id] then
+          local id = e.x or e.id
+          local x = evs[id]
+          if e.x and x and (x.cancel or e.t > x.l + 6 * 3600) then fuera = true
+          else
+            if not x then x = {}; evs[id] = x end
+            x.l = e.l or 0
+            if e.z == "cancelado" then x.cancel = true end
+          end
+        end
+      elseif e.k == "inscr" then
+        local x = e.x and evs[e.x]
+        if e.t > ahora or (x and (x.cancel or e.t > x.l + 6 * 3600)) then fuera = true end
+      end
+      if fuera then
+        if not quedan then quedan = {}; for j = 1, i - 1 do quedan[j] = lista[j] end end
+      elseif quedan then quedan[#quedan + 1] = e end
+    end
+    if quedan then lista = quedan end
+  end
   -- EP automático repetido: de una banda del calendario (x) solo cuenta el PRIMER apunte por jefe, y el primero de
   -- puntualidad y de reserva. Si dos addons apuntan lo mismo, todos los clientes descartan el mismo, porque el orden
   -- del libro es igual para todos. Vale aunque el primero esté anulado: anular el EP de un jefe no resucita su copia.
@@ -563,9 +665,12 @@ function FL.Calcular()
     return j
   end
   local semEP = {}   -- [semana][clave] = EP ganados esa semana (para el tope automático)
+  local semanaHoy = FL.Semana(time())
   for _, e in ipairs(lista) do
     if not anuladas[e.id] and e.k ~= "anula" then
-      Decaer(FL.Semana(e.t))
+      -- nunca más allá de esta semana: un apunte con fecha del futuro (reloj mal puesto, o la inscripción trucada de
+      -- un miembro) no puede hacer decaer los puntos de todos por semanas que no han pasado
+      Decaer(math.min(FL.Semana(e.t), semanaHoy))
       if e.k == "ep" and (tonumber(e.v) or 0) > 0 and (e.j or e.b) then   -- solo EP de banda: los ajustes a mano no mueven el tope
         local sw = FL.Semana(e.t)
         semEP[sw] = semEP[sw] or {}

@@ -468,6 +468,59 @@ end
 C_Timer.NewTicker(30, function() pcall(EPHoraAutomatico) end)
 FL.EPHoraAutomatico = EPHoraAutomatico
 
+-- Banda a dados: no hay EP que diga quién estuvo dentro, así que el encargado deja un apunte «jugaron» con los
+-- presentes que aún no constan esa noche. No mueve puntos ni asistencia; solo lo lee la vista de rotación. Cada
+-- suplente espera 6 s más que el anterior, y quien llega después solo añade a quien falte.
+local function ApuntarJugaron()
+  if not IsInRaid() or not FL.EsOficial() or not FL.G() then return end
+  local turno = FL.TurnoEP()
+  if not turno then return end
+  local presentes = FL.MiembrosBanda()
+  C_Timer.After(2 + turno * 6, function()
+    local x = FL.EventoActivo()
+    if not x or not FL.BandaSinPuntos(x.banda) then return end
+    local noche, ya = FL.Noche(time(), x.banda), {}
+    local c = FL.Calcular()
+    for i = #c.lista, 1, -1 do
+      local e = c.lista[i]
+      if e.t < time() - 12 * 3600 then break end
+      if e.k == "jugaron" and e.x == x.id and not c.anuladas[e.id] and FL.Noche(e.t, e.b) == noche then
+        for _, p in ipairs(e.p or {}) do ya[p] = true end
+      end
+    end
+    local nuevos = {}
+    for _, p in ipairs(presentes) do if not ya[p] then nuevos[#nuevos + 1] = p end end
+    if #nuevos > 0 then FL.Apuntar({ k = "jugaron", p = nuevos, b = x.banda, x = x.id }) end
+  end)
+end
+
+-- Al morir un jefe en una banda del calendario: qué apuntados («Voy» o «Reserva») que no están dentro siguen
+-- conectados. No da ni quita nada: es el dato que ve el administrador para decidir la reserva a mano.
+-- Lo deja el encargado; cada suplente espera 6 s más y solo apunta si sigue sin estar.
+local function ApuntarConectados(jefe)
+  if not IsInRaid() or not FL.EsOficial() or not FL.G() or FL.modoPrueba then return end
+  local turno = FL.TurnoEP()
+  local x = FL.EventoActivo()
+  if not turno or not x then return end
+  local dentro, fuera = {}, {}
+  for _, k in ipairs(FL.MiembrosBanda()) do dentro[k] = true end
+  for _, l in ipairs({ x.si or {}, x.reserva or {} }) do
+    for _, i in ipairs(l) do
+      if not dentro[i.clave] and FL.Conectado(i.clave) then fuera[#fuera + 1] = i.clave end
+    end
+  end
+  local idEv, banda = x.id, x.banda
+  C_Timer.After(3 + math.min(turno, 5) * 6, function()
+    local c = FL.Calcular()
+    for i = #c.lista, 1, -1 do
+      local e = c.lista[i]
+      if e.t < time() - 900 then break end
+      if e.k == "conect" and e.x == idEv and e.n == jefe and not c.anuladas[e.id] then return end
+    end
+    FL.Apuntar({ k = "conect", b = banda, x = idEv, n = jefe, p = #fuera > 0 and fuera or nil })
+  end)
+end
+
 FL.Evento("ENCOUNTER_END", function(id, nombre, _, _, exito)
   if FL.Secreto(nombre) then nombre = nil end
   if FL.Secreto(exito) then exito = nil end
@@ -475,9 +528,14 @@ FL.Evento("ENCOUNTER_END", function(id, nombre, _, _, exito)
   nombre = FL.NombreJefe(id, nombre) or L["Jefe"]
   FL.ultimoJefe = { nombre = nombre, cuando = GetTime() }
   local llevo = UnitIsGroupLeader("player") or (FL.SoyMaestroDespojador and FL.SoyMaestroDespojador())
+  ApuntarConectados(nombre)
   -- banda de 10: a dados y sin puntos, así que ni EP automático ni aviso para darlo
   local inst, tipoInst = FL.Instancia()
-  if (tipoInst == "raid" or tipoInst == "party") and FL.BandaSinPuntos(inst) then if FL.Refrescar then FL.Refrescar() end return end
+  if (tipoInst == "raid" or tipoInst == "party") and FL.BandaSinPuntos(inst) then
+    ApuntarJugaron()
+    if FL.Refrescar then FL.Refrescar() end
+    return
+  end
   -- Si recargo la interfaz (o se me cae el juego) antes de apuntar, al volver sigo donde estaba: ver ReanudarJefe.
   if FL.db and IsInRaid() and FL.EsOficial() then FL.db.jefePendiente = { j = nombre, t = time(), p = FL.MiembrosBanda() } end
   C_Timer.After(2, function()
@@ -793,12 +851,82 @@ function FL.LeerFechaHora(fecha, hora)
 end
 
 -- Oficiales: crear (idOriginal nil) o cambiar una banda del calendario.
+-- Una banda cancelada o que empezó hace más de 6 horas ya no admite cambios ni inscripciones.
+function FL.EventoCerrado(x)
+  return x ~= nil and (x.cancelado == true or (x.cuando or 0) < time() - 6 * 3600)
+end
+
+-- Una inscripción que llega de su autor con una fecha de hace más de 15 minutos. Si otro miembro la vio a su hora
+-- (aval, ver Sync.lua) vale tal cual: nadie depende de que haya un oficial conectado para apuntarse. Si no, el oficial
+-- deja un sello y la inscripción cuenta desde la primera vez que alguien la vio (o desde ahora, si no la vio nadie
+-- más). Así no se cuela nadie en la cola de plazas poniendo una fecha vieja. Antes de sellar espero a haber oído los
+-- avales de los demás (pregunto y contestan en unos segundos).
+local entre = GetTime()
+local function HoraSellada(id)      -- la hora más temprana de los sellos en pie de esa inscripción
+  local c, mejor = FL.Calcular(), nil
+  for _, o in pairs(FL.G().libro) do
+    if o.k == "sello" and o.x == id and not c.anuladas[o.id] then
+      local t = (type(o.l) == "number" and o.l < o.t) and o.l or o.t
+      if not mejor or t < mejor then mejor = t end
+    end
+  end
+  return mejor
+end
+local function Sellar(id, intento)
+  local g = FL.G()
+  local e = g and g.libro[id]
+  if not e or not FL.EsOficial() or FL.modoPrueba then return end
+  if FL.Avalada and FL.Avalada(id) then return end
+  if (GetTime() - entre < 330 or (FL.Sincronizando and FL.Sincronizando(true))) and intento < 6 then
+    C_Timer.After(60, function() Sellar(id, intento + 1) end)
+    return
+  end
+  local vista = FL.VistaDesde and FL.VistaDesde(id)
+  if vista and vista <= e.t + 900 then return end      -- alguien la vio casi a su hora: vale
+  local ya = HoraSellada(id)
+  local t = vista or time()
+  if ya and ya <= t + 60 then return end      -- ya está sellada igual o mejor
+  FL.Apuntar({ k = "sello", x = id, l = vista })
+end
+function FL.SellarSiAtrasada(e)
+  if not e or e.k ~= "inscr" or e.t >= time() - 900 or FL.modoPrueba or not FL.EsOficial() then return end
+  local id = e.id
+  if FL.PreguntarAvales then FL.PreguntarAvales(id) end      -- ¿alguien la vio a su hora?
+  local espera = 20 + (#FL.Yo() * 7 + (FL.Rango(FL.Yo()) or 0) * 3) % 5 * 4
+  C_Timer.After(espera, function() Sellar(id, 0) end)
+end
+-- Llega un aval de una inscripción ya sellada: si alguien la vio a su hora, el sello sobra (se anula); si alguien la
+-- vio antes de lo que dice el sello, se añade otro con esa hora (vale la más temprana).
+local revisando = {}
+function FL.RevisarSello(id)
+  local g = FL.G()
+  if not g or not g.libro[id] or not FL.EsOficial() or FL.modoPrueba or revisando[id] then return end
+  if not HoraSellada(id) then return end
+  revisando[id] = true
+  C_Timer.After(3 + (#FL.Yo() * 7) % 5 * 3, function()
+    revisando[id] = nil
+    local c = FL.Calcular()
+    if FL.Avalada(id) then
+      for _, o in pairs(g.libro) do
+        if o.k == "sello" and o.x == id and not c.anuladas[o.id] then FL.Apuntar({ k = "anula", x = o.id, m = L["Otro miembro vio la inscripción a su hora"] }) end
+      end
+    else
+      Sellar(id, 6)
+    end
+  end)
+end
+
 function FL.CrearEvento(banda, cuando, plazas, nota, idOriginal)
   if not FL.EsOficial() then return nil, L["El calendario lo llevan los oficiales."] end
   if not banda or banda == "" then return nil, L["Falta la banda."] end
   if type(cuando) ~= "number" then return nil, L["Fecha u hora mal escritas: día/mes y hora:minutos, por ejemplo 27/12 y 21:00."] end
   plazas = tonumber(plazas)
   if not plazas or plazas < 1 or plazas > 40 then return nil, L["Las plazas tienen que estar entre 1 y 40."] end
+  if idOriginal then
+    local x = FL.EventoPorId(idOriginal)
+    if not x then return nil, L["Esa banda ya no está en el calendario."] end
+    if FL.EventoCerrado(x) then return nil, L["Esa banda ya pasó o está cancelada: no se puede cambiar."] end
+  end
   -- la misma banda, con la misma nota y a menos de media hora, es la misma raid creada dos veces (en Discord tampoco sale dos veces)
   local function Limpia(t) return (t or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower() end
   for _, e in ipairs(FL.Eventos()) do
@@ -812,6 +940,7 @@ end
 function FL.CancelarEvento(id)
   local x = FL.EventoPorId(id)
   if not x then return nil, L["Esa banda ya no está en el calendario."] end
+  if FL.EventoCerrado(x) then return nil, L["Esa banda ya pasó o está cancelada: no se puede cambiar."] end
   return FL.Apuntar({ k = "evento", b = x.banda, l = x.cuando, v = x.plazas, m = x.nota, x = id, z = "cancelado" })
 end
 

@@ -58,6 +58,33 @@ function FL.ObjetoBanda(id)
   return indice[id]
 end
 
+-- Al abrir la ventana se le van pidiendo al juego, poco a poco y fuera de combate, los objetos de banda que aún no
+-- tiene: así nombres, iconos y precios ya están cuando se llega a Botín, en vez de ir apareciendo fila a fila.
+local precarga
+function FL.PrecargarObjetos()
+  if precarga or not (C_Item and C_Item.RequestLoadItemDataByID) then return end
+  local ids = {}
+  for _, b in ipairs(FL.BANDAS) do for _, j in ipairs(b.jefes) do for _, o in ipairs(j.objetos) do ids[#ids + 1] = o[1] end end end
+  local i, vuelta = 0, 1
+  local Info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  -- dos vueltas: en la primera se piden los que faltan; en la segunda se anota el nombre y el nivel de los que ya han
+  -- llegado (solo eso: nada de tablas por objeto, para no gastar memoria en lo que no se mira)
+  precarga = C_Timer.NewTicker(0.25, function()
+    if (InCombatLockdown and InCombatLockdown()) or not FL.db then return end
+    local pedidos, vistos = 0, 0
+    while i < #ids and pedidos < 8 and vistos < 60 do
+      i = i + 1; vistos = vistos + 1
+      local nombre, _, _, ilvl = Info(ids[i])
+      if not nombre then
+        if vuelta == 1 then pcall(C_Item.RequestLoadItemDataByID, ids[i]); pedidos = pedidos + 1 end
+      else FL.RecordarObjeto(ids[i], nombre, ilvl) end
+    end
+    if i >= #ids then
+      if vuelta == 1 then vuelta, i = 2, 0 else precarga:Cancel() end
+    end
+  end)
+end
+
 -- ¿Este objeto sale solo en una banda que va a dados (la de 10)? Entonces no cuesta puntos.
 function FL.ObjetoADados(id)
   local o = id and FL.ObjetoBanda(id)

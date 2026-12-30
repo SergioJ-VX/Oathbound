@@ -14,7 +14,7 @@ local time = FL.Tiempo
 FL.VERSION = "1.0.0"
 -- Revisión interna: el número que se ve se queda en 1.0.0 (decisión de la casa), así que cada entrega nueva sube
 -- este. Viaja entre addons como «1.0.0.N» para poder avisar de que hay una copia más reciente; no se enseña.
-FL.REVISION = 32
+FL.REVISION = 33
 FL.VERSION_RED = FL.VERSION .. "." .. FL.REVISION
 function FL.VersionRed() return FL.VERSION .. "." .. FL.REVISION end
 -- Lo que se enseña de una versión recibida: sin la revisión («1.0.0.3» -> «1.0.0»).

@@ -467,3 +467,361 @@ end
 for _, ev in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }) do
   FL.Evento(ev, function() if FL.vistaRoster and FL.vistaRoster.marco and FL.vistaRoster.marco:IsVisible() then FL.Refrescar(0.5) end end)
 end
+
+-------------------------------------------------------------------------------
+-- Rotación (vista de prueba, solo administradores): a quién le tocaría descansar. No cambia inscripciones, reserva
+-- ni puntos, y no avisa a nadie. Regla: descansa quien más raids lleva jugadas desde su último descanso, comparando
+-- solo con los de su papel; en un empate, dados. Cada banda lleva su cuenta.
+-- Estado de una persona: n (jugadas desde el último descanso), ult (n.º de la raid de su último descanso, -1 = nunca),
+-- tarde (llegó tarde en su última raid jugada), falla (falló sin avisar; dura hasta que descanse).
+-------------------------------------------------------------------------------
+-- apuntados: claves con «Voy» de UN papel antes del cierre. dado: clave -> tirada (la más baja descansa).
+function FL.RotacionDescansan(apuntados, plazas, est, dado, saltados)
+  local exceso = math.max(0, #apuntados - plazas)
+  local salta = {}
+  for _, k in ipairs(saltados or {}) do salta[k] = true end
+  local o = {}
+  for _, k in ipairs(apuntados) do if not salta[k] then o[#o + 1] = k end end
+  table.sort(o, function(a, b)
+    local x, y = est[a], est[b]
+    if (x.falla and true or false) ~= (y.falla and true or false) then return x.falla and true or false end
+    if x.n ~= y.n then return x.n > y.n end
+    if (x.tarde and true or false) ~= (y.tarde and true or false) then return x.tarde and true or false end
+    if x.ult ~= y.ult then return x.ult < y.ult end
+    if dado[a] ~= dado[b] then return dado[a] < dado[b] end
+    return a < b
+  end)
+  local d = {}
+  for i = 1, math.min(exceso, #o) do d[i] = o[i] end
+  return d, o
+end
+
+-- Después de la raid. Solo cambia a quien tiene algo que ver; el resto queda congelado.
+-- t = { voluntarios, jugaron, tarde, falla, llamados_sin_venir } (listas de claves; jugaron nil = los apuntados que no descansan ni fallan)
+function FL.RotacionCerrar(raid, apuntados, plazas, est, descanso, t)
+  t = t or {}
+  local function En(l) local s = {} for _, k in ipairs(l or {}) do s[k] = true end return s end
+  local desc, falla, tarde, sinVenir = En(descanso), En(t.falla), En(t.tarde), En(t.llamados_sin_venir)
+  local jugaron = t.jugaron
+  if not jugaron then
+    jugaron = {}
+    for _, k in ipairs(apuntados) do if not desc[k] and not falla[k] then jugaron[#jugaron + 1] = k end end
+  end
+  local jugo = En(jugaron)
+  local cubierto = #apuntados >= plazas
+  for _, k in ipairs(jugaron) do est[k].n = est[k].n + 1; est[k].tarde = tarde[k] or false end
+  for k in pairs(falla) do est[k].falla = true end
+  local aCero = {}
+  for _, k in ipairs(descanso or {}) do aCero[#aCero + 1] = k end
+  if cubierto then for _, k in ipairs(t.voluntarios or {}) do aCero[#aCero + 1] = k end end
+  for _, k in ipairs(aCero) do
+    if not jugo[k] and not sinVenir[k] then est[k].n = 0; est[k].ult = raid; est[k].falla = false; est[k].tarde = false end
+  end
+end
+
+-- Tirada fija por banda del calendario y persona: sale siempre la misma, así que volver a calcular no cambia el resultado
+-- y todos los administradores ven lo mismo.
+function FL.RotacionDado(idEvento, clave)
+  local h = 7
+  local s = tostring(idEvento) .. "|" .. tostring(clave)
+  for i = 1, #s do h = (h * 31 + s:byte(i)) % 1000003 end
+  return h % 100 + 1
+end
+
+local CIERRE = 86400   -- la lista se cierra 24 h antes
+local function EstadoEn(x, clave, hasta)      -- lo que tenía puesto en ese momento
+  local l, z = x.ins[clave], nil
+  if l then for _, e in ipairs(l) do if e.t <= hasta then z = e.z end end end
+  return z
+end
+
+-- Todo lo que enseña la vista. Devuelve { bandas = { { nombre, tam, cupo = {tank,heal,dps}, raids = n, prox = { x, cierre, cerrada,
+-- porClave = { [clave] = { estado, motivo } } } } }, gente = { { clave, papel = {[i]=papel}, plaza, asist, est = {[i]=estado} } } }
+function FL.Rotacion()
+  local c = FL.Calcular()
+  -- bandas del calendario con sus inscripciones (se monta aquí, solo al mirar la tabla, para no guardarlo siempre en memoria)
+  local calEv = {}
+  for _, e in ipairs(c.lista) do
+    if not c.anuladas[e.id] then
+      if e.k == "evento" then
+        local id = e.x or e.id
+        local x = calEv[id]
+        if not x then x = { ins = {} }; calEv[id] = x end
+        x.l = e.l; x.cancelado = e.z == "cancelado" or nil
+      elseif e.k == "inscr" then
+        local x = e.x and calEv[e.x]
+        local quien = e.p and e.p[1]
+        if x and quien then
+          local l = x.ins[quien]
+          if not l then l = {}; x.ins[quien] = l end
+          l[#l + 1] = e
+        end
+      end
+    end
+  end
+  local gente, porClave = {}, {}
+  for _, x in ipairs((FL.RosterGente())) do porClave[x.clave] = x end
+  local R = { bandas = {}, gente = gente }
+  local ahora = time()
+  local usados = {}
+  for bi, b in ipairs(FL.BANDAS or {}) do
+    local diez = (b.tam or 20) <= 10
+    local pl = FL.PLANTILLA[diez and "10" or "20"]
+    local cupo = { tank = FL.Plantilla(pl.tank), heal = FL.Plantilla(pl.heal), dps = FL.Plantilla(pl.dps) }
+    local function Papel(clave)
+      local x = porClave[clave]
+      if not x then return nil end
+      return (diez and x.papelGrupo) or x.papel
+    end
+    local B = { nombre = b.nombre, tam = b.tam, cupo = cupo, raids = 0, est = {} }
+    R.bandas[bi] = B
+    local est = B.est
+    local function E(k) local e = est[k]; if not e then e = { n = 0, ult = -1, tarde = false, falla = false }; est[k] = e end return e end
+    -- noches pasadas de esta banda, por orden: quién estuvo dentro (EP de jefe, o «jugaron» en las bandas a dados)
+    local noches, orden = {}, {}
+    for _, e in ipairs(c.lista) do
+      if e.b == b.nombre and not c.anuladas[e.id] and ((e.k == "ep" and e.r ~= "reserva" and (e.j or e.r == "puntual")) or e.k == "jugaron") then
+        local clave = FL.Noche(e.t, e.b)
+        local N = noches[clave]
+        if not N then N = { t = e.t, ev = {}, dentro = {}, puntual = nil }; noches[clave] = N; orden[#orden + 1] = N end
+        if e.x then N.ev[e.x] = true end
+        if e.k == "ep" and e.r == "puntual" then
+          N.puntual = N.puntual or {}
+          for _, p in ipairs(e.p or {}) do N.puntual[p] = true end
+        else
+          for _, p in ipairs(e.p or {}) do N.dentro[p] = true end
+        end
+      end
+    end
+    for _, N in ipairs(orden) do
+      if next(N.dentro) then
+        B.raids = B.raids + 1
+        local n = B.raids
+        local x      -- la banda del calendario de esa noche
+        for id in pairs(N.ev) do
+          local y = calEv[id]
+          if y and not y.cancelado and y.l and (not x or y.l < x.l) then x = y; x.idRota = id end
+        end
+        local hecho = {}
+        for _, p in ipairs(FL.PAPELES) do
+          local plazas = cupo[p] or 0
+          local rota = not (p == "tank" and not diez)
+          local ap, vol, jugaron, tarde = {}, {}, {}, {}
+          for k in pairs(N.dentro) do
+            if Papel(k) == p then
+              E(k); hecho[k] = true; usados[k] = true
+              jugaron[#jugaron + 1] = k
+              if N.puntual and not N.puntual[k] then tarde[#tarde + 1] = k end
+            end
+          end
+          if x then
+            for k in pairs(x.ins) do
+              if Papel(k) == p then
+                local z, alFinal = EstadoEn(x, k, x.l - CIERRE), EstadoEn(x, k, x.l)
+                if z == "si" and alFinal == "si" then ap[#ap + 1] = k; E(k); usados[k] = true
+                elseif z == "reserva" and alFinal == "reserva" then vol[#vol + 1] = k; E(k) end
+              end
+            end
+          end
+          table.sort(ap)
+          local dado = {}
+          for _, k in ipairs(ap) do dado[k] = FL.RotacionDado(x.idRota, k) end
+          local desc, o = FL.RotacionDescansan(ap, plazas, est, dado)
+          local cubierto = #jugaron >= plazas
+          -- de los apuntados que no estuvieron: descansaron tantos como sobraban, por el orden de la regla; si además el
+          -- papel salió sin cubrir, los demás fallaron sin avisar
+          local descanso, falla, fuera = {}, {}, 0
+          for _, k in ipairs(o) do
+            if not N.dentro[k] then
+              fuera = fuera + 1
+              if rota and (fuera <= #desc or cubierto) then descanso[#descanso + 1] = k
+              elseif not cubierto then falla[#falla + 1] = k end
+            end
+          end
+          FL.RotacionCerrar(n, ap, plazas, est, descanso, { voluntarios = rota and vol or nil, jugaron = jugaron, tarde = tarde, falla = falla })
+        end
+        for k in pairs(N.dentro) do      -- gente sin papel conocido: también jugó
+          if not hecho[k] then local e = E(k); e.n = e.n + 1; e.tarde = (N.puntual ~= nil and not N.puntual[k]) or false; usados[k] = true end
+        end
+      end
+    end
+    -- la próxima banda del calendario: quién descansaría
+    local prox
+    for _, x in ipairs(FL.EventosProximos(false, true)) do if x.banda == b.nombre and (x.cuando or 0) > ahora - 3600 then prox = x break end end
+    if prox then
+      local cierre = prox.cuando - CIERRE
+      local cerrada = ahora >= cierre
+      local cx = calEv[prox.id]
+      local P = { x = prox, cierre = cierre, cerrada = cerrada, porClave = {}, sobra = {} }
+      B.prox = P
+      local porPapel = { tank = {}, heal = {}, dps = {} }
+      for clave, ins in pairs(prox.inscritos or {}) do
+        if FL.EnHermandad(clave) then
+          usados[clave] = true
+          local z = ins.estado
+          local antes = cx and EstadoEn(cx, clave, cierre)
+          if z == "si" then
+            local p = Papel(clave)
+            if cerrada and antes ~= "si" then P.porClave[clave] = { estado = "tarde", motivo = L["Se apuntó con la lista cerrada: entra si queda hueco."] }
+            elseif not p then P.porClave[clave] = { estado = "sinpapel", motivo = L["Sin papel conocido: dáselo en el Roster."] }
+            else local l = porPapel[p]; l[#l + 1] = clave end
+          elseif z == "reserva" then P.porClave[clave] = { estado = "reserva", motivo = L["Se ofrece a descansar."] }
+          elseif z == "no" then P.porClave[clave] = { estado = "no", motivo = L["Ha avisado de que no va."] } end
+        end
+      end
+      for _, p in ipairs(FL.PAPELES) do
+        local l = porPapel[p]
+        table.sort(l)
+        local dado = {}
+        for _, k in ipairs(l) do E(k); dado[k] = FL.RotacionDado(prox.id, k) end
+        local plazas = cupo[p] or 0
+        P.sobra[p] = math.max(0, #l - plazas)
+        if p == "tank" and not diez then
+          for _, k in ipairs(l) do P.porClave[k] = { estado = "juega", motivo = L["Los tanques no rotan en esta banda."] } end
+        else
+          local desc, o = FL.RotacionDescansan(l, plazas, est, dado)
+          local toca = {}
+          for _, k in ipairs(desc) do toca[k] = true end
+          local ultimo, primero = desc[#desc], o[#desc + 1]      -- el último que descansa y el primero que juega
+          -- qué es lo que separa a k de la raya: se compara con el primero que juega (si descansa) o con el último que descansa (si juega)
+          local function Criterio(k, otro)
+            local x, y = est[k], est[otro]
+            if (x.falla and true or false) ~= (y.falla and true or false) then return "falla" end
+            if x.n ~= y.n then return "n" end
+            if (x.tarde and true or false) ~= (y.tarde and true or false) then return "tarde" end
+            if x.ult ~= y.ult then return "ult" end
+            return "dado"
+          end
+          for _, k in ipairs(l) do
+            local e = est[k]
+            local m, porDado
+            if #desc == 0 then m = L["Hay plaza para todos los de su papel."]
+            elseif toca[k] then
+              local cr = primero and Criterio(k, primero) or "n"
+              if e.falla then m = L["Falló sin avisar la última vez."]
+              elseif cr == "n" then m = (L["Jugadas desde su último descanso: %d, más que los que juegan."]):format(e.n)
+              elseif cr == "tarde" then m = (L["Empate a %d: llegó tarde en su última raid."]):format(e.n)
+              elseif cr == "ult" then m = (L["Empate a %d: su último descanso es el más antiguo."]):format(e.n)
+              else porDado = true; m = (L["Empate a %d: dados. Sacó %d, la tirada más baja."]):format(e.n, dado[k]) end
+            else
+              local cr = Criterio(k, ultimo)
+              if cr == "falla" then m = L["Descansa antes quien falló sin avisar."]
+              elseif cr == "n" then m = (L["Jugadas desde su último descanso: %d, menos que quien descansa."]):format(e.n)
+              elseif cr == "tarde" then m = (L["Empate a %d: fue puntual en su última raid."]):format(e.n)
+              elseif cr == "ult" then m = (L["Empate a %d: descansó hace menos."]):format(e.n)
+              else porDado = true; m = (L["Empate a %d: dados. Sacó %d."]):format(e.n, dado[k]) end
+            end
+            P.porClave[k] = { estado = toca[k] and "descansa" or "juega", motivo = m, dado = porDado and dado[k] or nil }
+          end
+        end
+      end
+    end
+  end
+  -- filas: quien tiene plaza en el roster, ha jugado, o está apuntado a algo
+  for clave, x in pairs(porClave) do
+    if usados[clave] or x.plaza == "fijo" or x.plaza == "reserva" or x.plaza == "prueba" then
+      local j = FL.Jugador(clave)
+      gente[#gente + 1] = { clave = clave, papel = x.papel, papelGrupo = x.papelGrupo, plaza = x.plaza, asist = j and j.asist, nNoches = j and j.nNoches or 0, faltas = j and j.faltas or 0 }
+    end
+  end
+  local ORD = { tank = 1, heal = 2, dps = 3 }
+  table.sort(gente, function(a, b)
+    local x, y = ORD[a.papel or ""] or 4, ORD[b.papel or ""] or 4
+    if x ~= y then return x < y end
+    return a.clave < b.clave
+  end)
+  return R
+end
+
+-------------------------------------------------------------------------------
+-- Reserva a mano (solo administradores): quién estuvo en reserva en cada raid reciente, cuánto sería un 10 % de esa
+-- noche y si ya se le ha dado. El addon no da nada solo: lo decide quien mira la lista.
+-------------------------------------------------------------------------------
+local RESERVA_DIAS, RESERVA_PCT = 60, 10
+function FL.ReservaRaids()
+  local c = FL.Calcular()
+  local desde = time() - RESERVA_DIAS * 86400
+  local ev, orden = {}, {}
+  for _, e in ipairs(c.lista) do
+    if not c.anuladas[e.id] then
+      if e.k == "evento" then
+        local id = e.x or e.id
+        local x = ev[id]
+        if not x then x = { id = id, ins = {}, tarde = {}, dentro = {}, ep = {}, dado = {}, con = {}, jefes = 0 }; ev[id] = x; orden[#orden + 1] = x end
+        x.l = e.l; x.banda = e.b; x.plazas = e.v; x.cancelado = e.z == "cancelado" or nil
+      elseif e.k == "inscr" then
+        local x = e.x and ev[e.x]
+        local quien = e.p and e.p[1]
+        if x and quien and x.l then
+          if e.t <= x.l then x.ins[quien] = e.z      -- lo que tenía puesto al empezar
+          elseif e.t <= x.l + 6 * 3600 then x.tarde[quien] = { z = e.z, t = e.t } end      -- se apuntó o cambió con la raid en marcha
+        end
+      elseif e.k == "conect" and e.x and ev[e.x] and e.n then
+        local x = ev[e.x]
+        if not x.con[e.n] then      -- un apunte por jefe: el primero
+          x.con[e.n] = true; x.jefes = x.jefes + 1
+          x.vistos = x.vistos or {}
+          for _, p in ipairs(e.p or {}) do x.vistos[p] = (x.vistos[p] or 0) + 1 end
+        end
+      elseif e.k == "ep" and e.r == "reserva" and not e.x and e.n and ev[e.n] then      -- dada a mano desde esta lista
+        local x = ev[e.n]
+        for _, p in ipairs(e.p or {}) do x.dado[p] = (x.dado[p] or 0) + (tonumber(e.v) or 0) end
+      elseif (e.k == "ep" or e.k == "jugaron") and e.x and ev[e.x] then
+        local x = ev[e.x]
+        for _, p in ipairs(e.p or {}) do
+          if e.k == "jugaron" then x.dentro[p] = true
+          elseif e.r == "reserva" then x.dado[p] = (x.dado[p] or 0) + (tonumber(e.v) or 0)
+          else
+            x.ep[p] = (x.ep[p] or 0) + (tonumber(e.v) or 0)
+            if e.j then x.dentro[p] = true end
+          end
+        end
+      end
+    end
+  end
+  local l = {}
+  for _, x in ipairs(orden) do
+    if not x.cancelado and x.l and x.l >= desde and x.l <= time() and next(x.dentro) then
+      local noche = 0
+      for _, v in pairs(x.ep) do if v > noche then noche = v end end
+      local R = { id = x.id, banda = x.banda, cuando = x.l, dados = noche <= 0, sugerido = math.floor(noche * RESERVA_PCT / 100 + 0.5), gente = {},
+        jefes = x.jefes > 0 and x.jefes or nil }      -- sin apuntes de conexión (raids de antes): «sin datos», no 0
+      local nDentro = 0
+      for _ in pairs(x.dentro) do nDentro = nDentro + 1 end
+      R.llena = (tonumber(x.plazas) or 0) > 0 and nDentro >= x.plazas
+      local puesto = {}
+      for clave, z in pairs(x.ins) do
+        if (z == "reserva" or z == "si") and not x.dentro[clave] and FL.EnHermandad(clave) then
+          puesto[clave] = true
+          R.gente[#R.gente + 1] = { clave = clave, como = z, dado = x.dado[clave], vistos = R.jefes and (x.vistos and x.vistos[clave] or 0) or nil }
+        end
+      end
+      for clave, d in pairs(x.tarde) do      -- no tenía «Voy» ni «Reserva» al empezar y se apuntó con la raid en marcha
+        if not puesto[clave] and (d.z == "reserva" or d.z == "si") and not x.dentro[clave] and FL.EnHermandad(clave) then
+          R.gente[#R.gente + 1] = { clave = clave, como = d.z, tarde = d.t - x.l, dado = x.dado[clave], vistos = R.jefes and (x.vistos and x.vistos[clave] or 0) or nil }
+        end
+      end
+      local function peso(g) return (g.tarde and 2 or 0) + (g.como == "reserva" and 0 or 1) end
+      table.sort(R.gente, function(a, b) if peso(a) ~= peso(b) then return peso(a) < peso(b) end return a.clave < b.clave end)
+      if #R.gente > 0 then l[#l + 1] = R end
+    end
+  end
+  table.sort(l, function(a, b) return a.cuando > b.cuando end)
+  return l
+end
+
+function FL.DarReserva(idEvento, clave)
+  if not FL.EsAdmin() then return nil, L["Solo un administrador da los puntos de reserva."] end
+  for _, R in ipairs(FL.ReservaRaids()) do
+    if R.id == idEvento then
+      if R.dados or R.sugerido <= 0 then return nil, L["Raid a dados: no hay EP que dar."] end
+      for _, g in ipairs(R.gente) do
+        if g.clave == clave then
+          if g.dado then return nil, L["Ya se le dieron los puntos de reserva de esa raid."] end
+          return FL.Apuntar({ k = "ep", p = { clave }, v = R.sugerido, m = (L["Reserva: %s"]):format(R.banda .. " " .. FL.Fecha(R.cuando, true)), b = R.banda, n = R.id, r = "reserva" })   -- la raid va en n y no en x: con x, el libro toma el segundo apunte de reserva de una raid por repetido
+        end
+      end
+    end
+  end
+  return nil, L["Apunte incompleto."]
+end

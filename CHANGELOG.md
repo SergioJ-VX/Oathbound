@@ -2,6 +2,8 @@
 
 ## 1.0.0
 
+- /ob ejemplo abre la ventana «Botín del jefe» con objetos de ejemplo, sin enviar ni apuntar nada. / /ob ejemplo opens the boss loot window with sample items; nothing is sent or recorded.
+- Reglas: la reserva recibe un 10 % del EP de la noche, que da un administrador a mano. / Rules: standby gets 10% of the night's EP, given by hand by an administrator.
 - Calendario: apuntarse no depende de que haya un oficial conectado; vale la hora a la que otro miembro vio la inscripción. / Calendar: signing up no longer depends on an officer being online; the time another member first saw the sign-up is what counts.
 - Calendario: las raids pasadas o canceladas ya no admiten cambios ni inscripciones, y una inscripción con la fecha cambiada cuenta desde que llega de verdad. / Calendar: past or cancelled raids can no longer be changed or signed up to, and a sign-up with an altered date counts from when it really arrives.
 - Un apunte con fecha del futuro ya no hace decaer los puntos antes de tiempo. / An entry dated in the future no longer decays points early.

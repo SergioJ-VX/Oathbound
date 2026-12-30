@@ -56,7 +56,7 @@ FL.REGLAS_AYUDA = {
   topeEP = L["Tope fijo en EP, por si no quieres el automático (0 = automático)."],
   epJefe = L["EP que gana cada presente por cada jefe muerto."],
   epPuntual = L["EP por estar en la banda a la hora del inicio."],
-  epReserva = L["Quien se apuntó en reserva y está conectado y disponible fuera de la banda cobra este porcentaje de lo que gana la banda: de cada jefe y de la puntualidad. Con 0, la reserva no cobra sola: un administrador puede darle un extra a mano (Administración > Reserva)."],
+  epReserva = L["Quien se apuntó en reserva y está conectado y disponible fuera de la banda cobra este porcentaje de lo que gana la banda: de cada jefe y de la puntualidad. Con 0, la reserva no cobra sola: un administrador le da a mano el 10 % de la noche (Administración > Reserva)."],
   minEP = L["Quien no llega a este EP va detrás de los que sí llegan, sea cual sea su prioridad."],
   os = L["Lo que cuesta un objeto pedido para la segunda especialización, en % del precio normal."],
   rangoOficial = L["Los rangos 0 a este número cuentan como oficiales si un administrador no ha dicho otra cosa (0 = maestro)."],

@@ -1970,7 +1970,7 @@ end, actualizar = function(v)
   d[2]:Poner("+" .. N(r.epPuntual), L["por llegar a la hora"])
   local pctRes = tonumber(r.epReserva) or 0
   if pctRes > 0 then d[3]:Poner(N(pctRes) .. " %", L["en reserva y conectado"])
-  else d[3]:Poner(L["Reserva"], L["sin EP fijo; entras antes en la siguiente"]) end
+  else d[3]:Poner(N(FL.RESERVA_PCT or 10) .. " %", L["en reserva; lo da un administrador"]) end
   d = v.cajas[2].d
   d[1]:Poner("+" .. Coste("INVTYPE_CHEST"), L["un pecho"])
   d[2]:Poner("+" .. Coste("INVTYPE_FINGER"), L["un anillo"])
@@ -1991,7 +1991,7 @@ end, actualizar = function(v)
     (L["· Todos empiezan con %s GP. Con menos de %s EP vas detrás."]):format(N(r.baseGP), N(r.minEP)),
     (L["· Cada miércoles a las %s, los EP y los GP bajan un %s %%."]):format(date("%H:%M", FL.ProximoReinicio()), N(r.decay)),
     pctRes > 0 and (L["· Reserva (%s %% del EP): apuntado en «Reserva», o con «Voy» sin hueco, y conectado. Quien descansa entra el primero en la siguiente raid."]):format(N(pctRes))
-      or L["· La reserva no suma puntos sola: un administrador puede dar un pequeño extra. Quien descansa entra el primero en la siguiente raid."],
+      or (L["· Reserva: un %s %% del EP de esa noche, que da un administrador a mano. Quien descansa entra el primero en la siguiente raid."]):format(N(FL.RESERVA_PCT or 10)),
     L["· Asistencia: solo es falta poner «Voy» y no aparecer cuando había plazas libres."],
     "",
     G(L["Reparto"]),

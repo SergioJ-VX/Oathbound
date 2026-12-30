@@ -395,6 +395,18 @@ FL.Evento("PLAYER_REGEN_ENABLED", function()
   if botinPendiente then local p = botinPendiente; botinPendiente = nil; pcall(FL.MostrarBotinJefe, p.ids, p.jefe, p.de, p.orden) end
 end)
 
+-- /ob ejemplo: la ventana «Botín del jefe» con dos objetos de banda, para verla sin esperar a que caiga nada.
+-- Solo se abre en esta pantalla: no se manda a nadie ni se apunta nada.
+function FL.EjemploBotin()
+  if (InCombatLockdown and InCombatLockdown()) then FL.Msg(L["En combate no se puede abrir: prueba al salir."]) return end
+  local ids = {}
+  for id in pairs(FL.OBJETOS_NIVEL or {}) do ids[#ids + 1] = id end
+  table.sort(ids)
+  if #ids < 2 then return end
+  FL.MostrarBotinJefe({ ids[1], ids[2] }, L["Ejemplo"])
+  FL.Msg(L["Ventana de ejemplo: así se ve cuando alguien abre un cadáver con un épico. No se envía ni se apunta nada."])
+end
+
 -- Quien abre el cadáver: manda la lista a la banda (LB) y abre su ventana.
 function FL.AnunciarBotinJefe()
   if not BotinActivo() or not GetNumLootItems then return end

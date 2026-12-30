@@ -738,6 +738,7 @@ end
 -- noche y si ya se le ha dado. El addon no da nada solo: lo decide quien mira la lista.
 -------------------------------------------------------------------------------
 local RESERVA_DIAS, RESERVA_PCT = 60, 10
+FL.RESERVA_PCT = RESERVA_PCT
 function FL.ReservaRaids()
   local c = FL.Calcular()
   local desde = time() - RESERVA_DIAS * 86400

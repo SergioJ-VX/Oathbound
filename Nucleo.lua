@@ -14,7 +14,7 @@ local time = FL.Tiempo
 FL.VERSION = "1.0.0"
 -- Revisión interna: el número que se ve se queda en 1.0.0 (decisión de la casa), así que cada entrega nueva sube
 -- este. Viaja entre addons como «1.0.0.N» para poder avisar de que hay una copia más reciente; no se enseña.
-FL.REVISION = 33
+FL.REVISION = 34
 FL.VERSION_RED = FL.VERSION .. "." .. FL.REVISION
 function FL.VersionRed() return FL.VERSION .. "." .. FL.REVISION end
 -- Lo que se enseña de una versión recibida: sin la revisión («1.0.0.3» -> «1.0.0»).
@@ -512,6 +512,7 @@ SlashCmdList.OATHBOUND = function(txt)
   elseif cmd == "opciones" then FL.AbrirOpciones()
   elseif cmd == "registro" then FL.AbrirRegistro(true)
   elseif cmd == "prueba" then FL.PonerModoPrueba(not FL.modoPrueba); FL.Refrescar()
+  elseif cmd == "ejemplo" then FL.EjemploBotin()
   elseif cmd == "sync" then FL.Hola(); FL.Msg(L["Comparando el libro con la hermandad."])
   elseif cmd == "jefes" then FL.UI.HojaJefes()
   elseif cmd == "estado" then
@@ -521,7 +522,7 @@ SlashCmdList.OATHBOUND = function(txt)
     FL.Msg((L["versión %s · %s · %s · %d apuntes · hermandad: %s%s"]):format(FL.VERSION, FL.Yo(), FL.NOMBRE_ROL[FL.Rol()] or "?", n,
       FL.ClaveGremio() or "ninguna", FL.modoPrueba and L[" · MODO DE PRUEBA"] or ""))
   else
-    FL.Msg("/ob · /ob puntos · /ob historial · /ob botin · /ob bandas · /ob calendario · /ob reglas · /ob ficha [nombre] · /ob reparto · /ob registro · /ob opciones · /ob prueba · /ob sync · /ob estado")
+    FL.Msg("/ob · /ob puntos · /ob historial · /ob botin · /ob bandas · /ob calendario · /ob reglas · /ob ficha [nombre] · /ob reparto · /ob registro · /ob opciones · /ob prueba · /ob ejemplo · /ob sync · /ob estado")
   end
 end
 

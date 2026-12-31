@@ -480,8 +480,7 @@ end)
 
 -- /ob ejemplo: la ventana «Botín del jefe» con dos objetos de banda, para verla sin esperar a que caiga nada.
 -- Solo se abre en esta pantalla: no se manda a nadie ni se apunta nada.
-function FL.EjemploBotin()
-  if (InCombatLockdown and InCombatLockdown()) then FL.Msg(L["En combate no se puede abrir: prueba al salir."]) return end
+function FL.ObjetosDeEjemplo()
   -- tres épicos de equipo del primer jefe de una banda por puntos (si todas van a dados, de la primera):
   -- así se ve como en una raid de verdad, con coste y orden donde los hay
   local banda
@@ -494,6 +493,11 @@ function FL.EjemploBotin()
     end
     if #ids >= 3 then break end
   end
+  return ids, banda
+end
+function FL.EjemploBotin()
+  if (InCombatLockdown and InCombatLockdown()) then FL.Msg(L["En combate no se puede abrir: prueba al salir."]) return end
+  local ids, banda = FL.ObjetosDeEjemplo()
   if #ids == 0 then return end
   local dados_ = FL.BandaADados(banda.nombre)
   -- jugadores inventados: el primero con cinco interesados, el segundo con uno de segunda especialización, el tercero sin nadie
@@ -612,6 +616,7 @@ local function EmpateADados(l)
 end
 
 local function Candidatos(it)
+  if sesion and rawget(sesion, "ejemplo") then return rawget(it, "muestra") or {} end   -- /ob ejemplo reparto: gente inventada
   local l = {}
   local vistos = {}
   for clave, r in pairs(it.resp) do l[#l + 1] = { clave = clave, resp = r.resp, nota = r.nota }; vistos[clave] = true end
@@ -705,7 +710,7 @@ local ESPERA = 20        -- segundos tras preguntar en los que «Entregar» pide
 -- Quién de la banda no ha contestado todavía a este objeto (sin contarme a mí, que reparto).
 local function Faltan(it)
   local l = {}
-  if not it.pedido then return l end
+  if not it.pedido or (sesion and rawget(sesion, "ejemplo")) then return l end
   local yo = FL.Yo()
   for _, clave in ipairs(MiembrosBanda()) do
     if clave ~= yo and not (it.resp and it.resp[clave]) then l[#l + 1] = clave end
@@ -739,6 +744,58 @@ FL.EntregaReciente = EntregaReciente
 -- La línea que ve toda la banda al entregar: quién se lo lleva, por qué y quién iba detrás, con sus números.
 -- cands = lista ya ordenada (con el PR de ANTES de cobrar el objeto); sel = la fila elegida. Un solo mensaje, corto.
 -- Si el oficial se lo da a alguien que no iba primero, no se inventa un motivo: sale el que eligió y nada más.
+-- Por qué se lo lleva esa persona y no otra, en pocas palabras: va al historial, a la ventana y al aviso.
+-- Devuelve (detalle o nil, aMano): aMano = el oficial eligió a alguien que no iba el primero.
+function FL.DetalleEntrega(sel, cands, motivo, sorteo)
+  if not sel or motivo == "libre" or motivo == "otro" then return nil, false end
+  local function pide(x) return x and (x.resp == "ms" or x.resp == "os") end
+  local pos
+  for i, x in ipairs(cands) do if x.clave == sel.clave then pos = i end end
+  -- quién iba por delante pidiéndolo (la lista ya viene en el orden del reparto)
+  local delante
+  if pos then for i = 1, pos - 1 do if pide(cands[i]) then delante = delante or cands[i] end end end
+  local partes = {}
+  if motivo == "dados" then
+    if sel.desempate then partes[#partes + 1] = (L["desempate %d"]):format(sel.desempate % 1000) end
+    if pide(sel) and not sel.tirada then partes[#partes + 1] = L["sin tirada"] end
+    if not delante then
+      -- alguien sacó más pero iba detrás: ya lleva pieza de principal hoy, o lo pedía para segunda
+      local mas
+      for _, x in ipairs(cands) do
+        if x.clave ~= sel.clave and pide(x) and x.tirada and sel.tirada and x.tirada > sel.tirada and (x.grupoDados or 0) > (sel.grupoDados or 0)
+          and (not mas or x.tirada > mas.tirada) then mas = x end
+      end
+      if mas then
+        partes[#partes + 1] = (mas.grupoDados == 2 and L["%s sacó %d, pero ya ganó una pieza de principal hoy"] or L["%s sacó %d, pero para segunda"]):format(FL.Corto(mas.clave), mas.tirada)
+      elseif sel.yaGano and sel.resp == "ms" then
+        partes[#partes + 1] = L["ya ganó una hoy, pero nadie más la pidió para principal"]
+      end
+    end
+  else
+    if pide(sel) and not delante then
+      -- quien tenía más prioridad pero ya se llevó otra copia de este mismo objeto
+      for _, x in ipairs(cands) do
+        if x.clave ~= sel.clave and x.repite and pide(x) and (x.resp == sel.resp or x.resp == "ms") and (x.pr or 0) > (sel.pr or 0) then
+          partes[#partes + 1] = (L["%s tenía más prioridad, pero ya se llevó una"]):format(FL.Corto(x.clave)) break
+        end
+      end
+      local sig
+      if pos then for i = pos + 1, #cands do if pide(cands[i]) then sig = cands[i] break end end end
+      if sig and sig.grupo == sel.grupo and sig.prVista ~= nil and sig.prVista == sel.prVista and sig.prioridad == sel.prioridad and sig.resp == sel.resp then
+        partes[#partes + 1] = (sorteo and L["empate con %s, decidido a dados"] or L["empate con %s"]):format(FL.Corto(sig.clave))
+      end
+    end
+  end
+  local aMano = delante ~= nil or not pide(sel)
+  if delante then
+    partes[#partes + 1] = (L["elegido a mano por el oficial; por delante iba %s"]):format(FL.Corto(delante.clave))
+  elseif not pide(sel) then
+    partes[#partes + 1] = L["elegido a mano por el oficial; no lo había pedido"]
+  end
+  if #partes == 0 then return nil, aMano end
+  return table.concat(partes, " · "), aMano
+end
+
 function FL.TextoEntrega(sel, cands, motivo, enlace, gp, sorteo)
   local quien = FL.Corto(sel.clave)
   local function pide(x) return x and (x.resp == "ms" or x.resp == "os") end
@@ -751,7 +808,10 @@ function FL.TextoEntrega(sel, cands, motivo, enlace, gp, sorteo)
   if motivo == "dados" then
     local t = (L["[Oathbound] %s gana %s a dados%s%s"]):format(quien, enlace, sel.tirada and (" (" .. sel.tirada .. ")") or "",
       sel.resp == "os" and L[" · secundaria"] or "")
-    if not sel.tirada then return t end
+    if not sel.tirada then
+      if select(2, FL.DetalleEntrega(sel, cands, motivo, sorteo)) then t = t .. ". " .. L["Decisión del oficial"] end
+      return t
+    end
     -- alguien sacó más pero iba detrás: ya lleva pieza de principal hoy, o lo pedía para secundaria
     local mas
     for _, x in ipairs(cands) do
@@ -761,6 +821,7 @@ function FL.TextoEntrega(sel, cands, motivo, enlace, gp, sorteo)
     if mas then
       t = t .. ". " .. (mas.grupoDados == 2 and L["%s sacó %d, pero ya lleva pieza de principal hoy"] or L["%s sacó %d, pero para secundaria"]):format(FL.Corto(mas.clave), mas.tirada)
     end   -- quién iba detrás no se dice: solo quién lo recibe, el objeto y el motivo
+    if select(2, FL.DetalleEntrega(sel, cands, motivo, sorteo)) then t = t .. ". " .. L["Decisión del oficial"] end
     return t
   end
   local nombreMotivo = FL.MOTIVO[motivo] and FL.MOTIVO[motivo].nombre or motivo
@@ -768,7 +829,8 @@ function FL.TextoEntrega(sel, cands, motivo, enlace, gp, sorteo)
   local primero = pos == 1 or (pos and not pide(cands[pos - 1]))
   if pos then for i = 1, pos - 1 do if pide(cands[i]) then primero = false end end end
   if not primero or not pide(sel) or motivo == "otro" or (motivo ~= "puntos" and motivo ~= "tanque" and motivo ~= "segunda") then
-    return (L["[Oathbound] %s recibe %s · %s · %s GP"]):format(quien, enlace, nombreMotivo, FL.Num(gp))
+    local aMano = motivo ~= "otro" and select(2, FL.DetalleEntrega(sel, cands, motivo, sorteo))
+    return (L["[Oathbound] %s recibe %s · %s · %s GP"]):format(quien, enlace, nombreMotivo .. (aMano and (" · " .. L["decisión del oficial"]) or ""), FL.Num(gp))
   end
   local pr = FL.Num(sel.pr or 0, 2)
   local porque
@@ -859,7 +921,7 @@ end
 -- Objetos que tengo a medias de repartir (cadáver abierto hace menos de media hora): los señalan el icono del minimapa
 -- y la barra lateral.
 function FL.BotinPendiente()
-  if not sesion or FL.modoPrueba or not FL.EsOficial() or time() - (sesion.t or 0) > 1800 then return 0 end
+  if not sesion or rawget(sesion, "ejemplo") or FL.modoPrueba or not FL.EsOficial() or time() - (sesion.t or 0) > 1800 then return 0 end
   local n = 0
   for _, it in ipairs(sesion.items) do
     if not it.ganador and not it.ajeno and not rawget(it, "consta") then n = n + 1 end
@@ -917,8 +979,8 @@ function FL.RefrescarReparto()
   for n, d in ipairs(cands) do
     local f = FilaCandidato(n)
     f.clave, f.datos = d.clave, d
-    UI.PonerIconoClase(f.clase, FL.ClaseDe(d.clave))
-    f.nombre:SetText(FL.Color(d.clave))
+    UI.PonerIconoClase(f.clase, d.clase or FL.ClaseDe(d.clave))
+    f.nombre:SetText(d.pintado or FL.Color(d.clave))
     local sub = {}
     if d.tanque then sub[#sub + 1] = UI.Color("ff6fa8ff", d.tanque == "mt" and L["Tanque principal"] or L["Tanque secundario"]) end
     if d.fijo then sub[#sub + 1] = UI.Color("ff66d19e", L["Fijo"]) end
@@ -976,7 +1038,7 @@ function FL.RefrescarReparto()
   local m = FL.MOTIVO[motivo]
   V.resumen:SetText(it.ganador and UI.Color("ff66d19e", L["Entregado."])
     or (candSel and (sesion.dados and (FL.Color(candSel.clave) .. " · " .. UI.Color(m.color, m.nombre) .. " · " .. L["no cuesta puntos"])
-      or (L["%s · %s · %s GP"]):format(FL.Color(candSel.clave), UI.Color(m.color, m.nombre), v and FL.Num(v) or "?"))
+      or (L["%s · %s · %s GP"]):format(candSel.pintado or FL.Color(candSel.clave), UI.Color(m.color, m.nombre), v and FL.Num(v) or "?"))
       or L["Elige a quién en la lista."]))
   local faltan = it.ganador and {} or Faltan(it)
   local pie
@@ -987,7 +1049,13 @@ function FL.RefrescarReparto()
   elseif V.cambiando ~= true then
     pie = L["Para dárselo a otra persona, pulsa su nombre en la lista."]
   end
-  V.explica:SetText(m.texto .. ((motivo == sugerido and not sesion.dados) and L["  (* lo que propone el addon)"] or "") .. (pie and ("\n" .. pie) or ""))
+  local detalle = candSel and not it.ganador and FL.DetalleEntrega(candSel, cands, motivo, dados[it.id] and dados[it.id].ganador == candSel.clave)
+  if detalle then
+    -- el caso concreto manda sobre la frase general del motivo
+    V.explica:SetText(UI.Color("ffffc44d", detalle:sub(1, 1):upper() .. detalle:sub(2) .. ".") .. (pie and ("\n" .. pie) or ""))
+  else
+    V.explica:SetText(m.texto .. ((motivo == sugerido and not sesion.dados) and L["  (* lo que propone el addon)"] or "") .. (pie and ("\n" .. pie) or ""))
+  end
   if it.aviso and not it.ganador and it.confirmar and GetTime() - it.confirmar.t < 8 then
     -- el aviso ocupa el sitio del resumen; si trae segunda línea, va en el texto de debajo (que si no se quita, para que no se pisen)
     local titular, resto = it.aviso:match("^(.-)\n(.*)$")
@@ -1007,7 +1075,7 @@ end
 -- lo que sigo preguntando. Lo que ya contestó se conserva; si contesta otra cosa, vale lo último.
 local repetidas = {}   -- remitente -> momento de la última repetición
 local function RepetirPeticiones(de)
-  if not sesion or not FL.EsOficial() or de == FL.Yo() then return end
+  if not sesion or rawget(sesion, "ejemplo") or not FL.EsOficial() or de == FL.Yo() then return end
   local esta = false
   for _, c in ipairs(MiembrosBanda()) do if c == de then esta = true break end end
   if not esta then return end
@@ -1023,6 +1091,7 @@ local function RepetirPeticiones(de)
 end
 
 local function Pedir(it, idx, callado)
+  if rawget(sesion, "ejemplo") then FL.Msg(L["Ejemplo: aquí se preguntaría a la banda. No se envía nada."]) return end
   it.pedido = true
   it.pedidoT = GetTime()
   it.ajeno = nil
@@ -1095,6 +1164,13 @@ FL.PedirObjeto = Pedir
 local function Entregar()
   local it = ItemSel()
   if not it or not seleccion.cand then return end
+  if rawget(sesion, "ejemplo") then
+    -- de mentira: se marca en la ventana y nada más (ni libro, ni chat, ni maestro despojador)
+    it.ganador = seleccion.cand; seleccion.cand = nil
+    FL.Msg(L["Ejemplo: aquí se apuntaría en el libro y se avisaría a la banda. No se ha hecho nada."])
+    FL.RefrescarReparto()
+    return
+  end
   if GetTime() - ultimaEntrega < 1.5 then return end
   local cands = Candidatos(it)
   local candSel
@@ -1173,6 +1249,11 @@ local function Entregar()
         if pide[x.clave] then FL.Msg((L["Ensayo: por puntos le tocaría a %s."]):format(FL.Corto(x.clave))) break end
       end
     end
+  end
+  do
+    local sorteo_ = dados[it.id] and dados[it.id].ganador == seleccion.cand
+    local detalle = FL.DetalleEntrega(candSel, cands, motivo, sorteo_)
+    if detalle then texto = texto .. " · " .. detalle end
   end
   if motivo == "otro" then
     local escrito = V.otro:GetText()
@@ -1270,6 +1351,7 @@ local function Construir()
     local b = UI.Boton(d, r[2], 76, 22, function()
       local it = ItemSel()
       if not it or it.ganador then return end
+      if rawget(sesion, "ejemplo") then return end
       it.resp = it.resp or {}
       if sesion.dados and r[1] ~= "paso" then
         -- a dados también tira el oficial: la primera tirada es la que vale
@@ -1331,6 +1413,7 @@ local function Construir()
   local anadir = UI.Boton(V, L["Añadir"], 70, 20, function()
     local i = FL.InfoObjeto(V.mano:GetText())
     if not i then FL.Msg(L["Pon un objeto (mayús+clic en su enlace)."]) return end
+    if sesion and rawget(sesion, "ejemplo") then return end
     FL.AbrirReparto({ { id = i.id } })
     V.mano:SetText("")
   end)
@@ -1344,7 +1427,8 @@ local function Construir()
     end
   end)
   V:SetScript("OnHide", function()
-    if sesion and not FL.modoPrueba then FL.Mandar("LC", FL.Esc(sesion.id), "RAID") end
+    if sesion and rawget(sesion, "ejemplo") then sesion = nil   -- el ejemplo se va al cerrar: no deja nada a medias
+    elseif sesion and not FL.modoPrueba then FL.Mandar("LC", FL.Esc(sesion.id), "RAID") end
     if FL.PintarPendiente then FL.PintarPendiente() end
   end)
 end
@@ -1353,6 +1437,7 @@ end
 function FL.AbrirReparto(objetos)
   if not FL.EsOficial() then FL.Msg(L["El reparto lo llevan los oficiales."]) return end
   if not V then Construir() end
+  if sesion and rawget(sesion, "ejemplo") then sesion = nil; V:Hide() end   -- un reparto de verdad sustituye al ejemplo
   local estabaOculta = not V:IsShown()
   local nuevos = objetos or {}
   if not objetos and GetNumLootItems then
@@ -1450,6 +1535,42 @@ FL.Evento("LOOT_OPENED", function()
     if hay then FL.AbrirReparto() end
   end
 end)
+
+-- /ob ejemplo reparto: la ventana de reparto del oficial con los mismos objetos que /ob ejemplo y gente inventada.
+-- Todo se queda en esta pantalla: «Pedir» y «Entregar» solo lo dicen, sin enviar ni apuntar nada.
+function FL.EjemploReparto()
+  if not FL.EsOficial() then FL.Msg(L["El reparto lo llevan los oficiales."]) return end
+  if (InCombatLockdown and InCombatLockdown()) then FL.Msg(L["En combate no se puede abrir: prueba al salir."]) return end
+  if sesion and not rawget(sesion, "ejemplo") and FL.BotinPendiente() > 0 then FL.Msg(L["Tienes un reparto de verdad a medias: termínalo antes de abrir el ejemplo."]) return end
+  local ids = FL.ObjetosDeEjemplo and FL.ObjetosDeEjemplo() or {}
+  if #ids == 0 then return end
+  if not V then Construir() end
+  V:Hide()
+  local function J(nombre, clase, resp, pr, lista, extra)
+    local x = { clave = nombre, clase = clase, resp = resp, pr = pr, lista = lista, grupo = 2, pintado = "|c" .. FL.ColorClase(clase) .. nombre .. "|r" }
+    for k, v in pairs(extra or {}) do x[k] = v end
+    return x
+  end
+  local muestras = {
+    { J("Thrakka", "WARRIOR", "ms", 3.42, 1), J("Zulmara", "SHAMAN", "ms", 2.87, 2), J("Borgrim", "HUNTER", "ms", 1.95, 4), J("Nessa", "ROGUE", "os", 4.10, 3), J("Okul", "DRUID", "os", 0.66),
+      J("Velisa", "PRIEST", "paso", 2.31), J("Durnak", "MAGE", "paso", 3.05), J("Hagra", "WARLOCK", "paso", 1.20) },
+    { J("Velisa", "PRIEST", "ms", 2.31, 2), J("Durnak", "MAGE", "os", 3.05, 5), J("Thrakka", "WARRIOR", "paso", 3.42), J("Zulmara", "SHAMAN", "paso", 2.87), J("Borgrim", "HUNTER", "paso", 1.95),
+      J("Nessa", "ROGUE", "paso", 4.10), J("Okul", "DRUID", "paso", 0.66), J("Hagra", "WARLOCK", "paso", 1.20) },
+    { J("Nessa", "ROGUE", "paso", 4.10), J("Thrakka", "WARRIOR", "paso", 3.42), J("Durnak", "MAGE", "paso", 3.05), J("Zulmara", "SHAMAN", "paso", 2.87), J("Velisa", "PRIEST", "paso", 2.31),
+      J("Borgrim", "HUNTER", "paso", 1.95), J("Hagra", "WARLOCK", "paso", 1.20), J("Okul", "DRUID", "paso", 0.66) },
+  }
+  sesion = { id = "ejemplo#" .. time(), items = {}, jefe = L["Ejemplo"], t = time(), firma = "", ejemplo = true, dados = false }
+  for n, id in ipairs(ids) do
+    local it = { id = id, resp = {}, pedido = true, tanque = false, muestra = muestras[n] or {} }
+    for _, x in ipairs(it.muestra) do it.resp[x.clave] = { resp = x.resp } end
+    sesion.items[n] = it
+  end
+  seleccion.item, seleccion.cand, seleccion.motivo = 1, nil, nil
+  V.cambiando = false
+  V.info:SetText(UI.Color("ffff8a3c", L["EJEMPLO · jugadores y puntos inventados · no se envía ni se apunta nada"]))
+  V:Show()
+  FL.RefrescarReparto()
+end
 
 -------------------------------------------------------------------------------
 -- Ventana de petición (todos)

@@ -2,6 +2,8 @@
 
 ## 1.0.0
 
+- El motivo de cada entrega dice el caso concreto en la ventana, en el aviso y en el historial: quién sacó más pero iba detrás, desempates, copias repetidas y entregas elegidas a mano. / Each delivery reason now states the specific case in the window, the announcement and the history: higher rolls that ranked behind, tie-breaks, repeated copies and hand-picked deliveries.
+- /ob ejemplo reparto abre la ventana de reparto del oficial con objetos y jugadores de ejemplo; no envía ni apunta nada. / /ob ejemplo reparto opens the officer loot window with sample items and players; nothing is sent or recorded.
 - La revisión se ve junto a la versión (1.0.0 · r35): en «Quién tiene el addon», en los avisos de actualización y en /ob estado. / The revision now shows next to the version (1.0.0 · r35): in the addon list, update notices and /ob estado.
 - «Botín del jefe» con más aire: los tres primeros en columnas con su PR, coste en una sola cifra y el detalle al pasar el ratón. / Boss loot window with more room: top three in columns with their PR, a single cost figure and the detail on hover.
 - La ventana «Botín del jefe» solo sale dentro de las bandas cuyo botín lleva el addon; en mazmorras y fuera de ellas ya no aparece. / The boss loot window only appears inside the raids whose loot the addon tracks; it no longer shows in dungeons or elsewhere.

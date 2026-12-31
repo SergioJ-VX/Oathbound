@@ -716,7 +716,10 @@ vistas.historial = { construir = function(v, c)
       for _, p in ipairs(partesObj) do p:Show() end
       f.icono:Poner(e.i)
       f.titulo:SetText(UI.NombreObjeto(e.i) .. (d.anulado and UI.Color("ffff5555", L["  (anulado)"]) or ""))
-      f.sub:SetText(date("%H:%M", e.t) .. (e.j and (" · " .. e.j) or "") .. L[" · por "] .. FL.Corto(e.a) .. (e.m and (" · " .. e.m) or ""))
+      -- el motivo puede traer el caso concreto detrás: en la fila va lo principal y el resto al pasar el ratón
+      local motivo = e.m
+      if motivo and e.k == "gp" then local corto = motivo:match("^(.-) · "); if corto then motivo = corto .. " …" end end
+      f.sub:SetText(date("%H:%M", e.t) .. (e.j and (" · " .. e.j) or "") .. L[" · por "] .. FL.Corto(e.a) .. (motivo and (" · " .. motivo) or ""))
       UI.PonerIconoClase(f.clase, FL.ClaseDe(e.p[1]))
       f.quien:SetText(FL.Color(e.p[1]))
       local m = FL.MOTIVO[e.r or ""] or (e.o == "os" and FL.MOTIVO.segunda) or FL.MOTIVO.puntos

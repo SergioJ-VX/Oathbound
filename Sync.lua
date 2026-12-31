@@ -261,8 +261,8 @@ local function AnotarVersion(de, ver)
   local nueva = FL.VersionNueva()
   if nueva and avisada ~= nueva then
     avisada = nueva
-    if FL.VersionVisible(nueva) == FL.VERSION then   -- mismo número, copia más reciente: no se enseña la revisión
-      FL.Msg((L["Hay una actualización de Oathbound %s. Descárgala en el canal botin del Discord."]):format(FL.VERSION))
+    if FL.VersionVisible(nueva) == FL.VERSION then   -- mismo número, copia más reciente: se dice por su revisión
+      FL.Msg((L["Hay una actualización de Oathbound (%s; tú llevas la %s). Descárgala en el canal botin del Discord."]):format(FL.VersionCompleta(nueva), FL.VersionCompleta()))
     else
       FL.Msg((L["Hay una versión nueva de Oathbound (%s; tú llevas la %s). Descárgala en el canal botin del Discord."]):format(FL.VersionVisible(nueva), FL.VERSION))
     end

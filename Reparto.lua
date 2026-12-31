@@ -35,6 +35,25 @@ local function ADados() return FL.BandaADados ~= nil and FL.BandaADados(Banda())
 -- ¿Ensayo de puntos? Por la banda en la que estoy o, fuera de ella, por la banda del objeto.
 local function Ensayo(id) return FL.BandaEnEnsayo(Banda()) or (Banda() == nil and id ~= nil and FL.ObjetoEnEnsayo(id)) or false end
 FL.RepartoADados = ADados
+-- ¿Estoy dentro de una de las bandas del addon? Fuera de ellas (mazmorras, mundo abierto, otras bandas) no hay puntos.
+local function EnBandaConocida()
+  local nombre, tipo = FL.Instancia()
+  return tipo == "raid" and FL.BandaPorNombre ~= nil and FL.BandaPorNombre(nombre) ~= nil
+end
+-- Cómo se enseña la ventana «Botín del jefe»: "puntos" (orden por PR y coste), "dados" (banda a dados) o
+-- "fuera" (mazmorra, mundo u otra banda: solo quién lo tiene en su lista, sin puntos de ninguna clase).
+-- Con "fuera" la ventana no se abre: solo sale en las bandas cuyo botín lleva el addon.
+-- aviso: llegó de un compañero; vale si voy en banda con él y aún no he entrado (muerto fuera, de camino)
+-- y el objeto es de una de esas bandas.
+local function ModoBotin(ids, aviso)
+  if EnBandaConocida() then return ADados() and "dados" or "puntos" end
+  local nombre, tipo = FL.Instancia()
+  if tipo ~= "raid" and tipo ~= "party" and aviso and IsInRaid() then
+    local o = ids[1] and FL.ObjetoBanda and FL.ObjetoBanda(ids[1])
+    if o then return FL.BandaADados(o.banda) and "dados" or "puntos" end
+  end
+  return "fuera"
+end
 
 local function MiembrosBanda()
   local l = {}
@@ -207,14 +226,56 @@ local function FilaBotinJefe(n)
   local f = filasBJ[n]
   if f then return f end
   f = CreateFrame("Button", nil, BJ.cuerpo); f:SetScript("OnClick", UI.ClicFila)
-  f:SetSize(536, 50); f:SetPoint("TOPLEFT", 6, -6 - (n - 1) * 52)
+  f:SetSize(536, 54); f:SetPoint("TOPLEFT", 6, -6 - (n - 1) * 60)
   f.bg = UI.Fondo(f, 1, 1, 1, 0.04)
   f.icono = UI.IconoObjeto(f, 40); f.icono:SetPoint("LEFT", 4, 0)
-  f.nombre = UI.Texto(f, "GameFontNormal", 300); f.nombre:SetPoint("TOPLEFT", 50, -4); f.nombre:SetWordWrap(false)
-  f.coste = UI.Texto(f, "GameFontDisableSmall", 170); f.coste:SetPoint("TOPRIGHT", -6, -6); f.coste:SetJustifyH("RIGHT")
-  f.quien = UI.Texto(f, "GameFontHighlightSmall", 480); f.quien:SetPoint("TOPLEFT", 50, -24); f.quien:SetWordWrap(false)
+  f.nombre = UI.Texto(f, "GameFontNormal", 340); f.nombre:SetPoint("TOPLEFT", 52, -7); f.nombre:SetWordWrap(false)
+  f.coste = UI.Texto(f, "GameFontHighlightSmall", 130); f.coste:SetPoint("TOPRIGHT", -8, -8); f.coste:SetJustifyH("RIGHT")
+  f.quien = UI.Texto(f, "GameFontHighlightSmall", 476); f.quien:SetPoint("TOPLEFT", 52, -31); f.quien:SetWordWrap(false)
+  -- por puntos: los tres primeros en columnas (puesto, nombre y PR), en vez de una línea seguida
+  f.cols = {}
+  for i = 1, 3 do
+    local c = {}
+    c.n = UI.Texto(f, "GameFontHighlightSmall", 104); c.n:SetPoint("TOPLEFT", 52 + (i - 1) * 150, -31); c.n:SetWordWrap(false)
+    c.pr = UI.Texto(f, "GameFontDisableSmall", 34); c.pr:SetPoint("TOPLEFT", 52 + (i - 1) * 150 + 106, -31); c.pr:SetJustifyH("LEFT"); c.pr:SetWordWrap(false)
+    f.cols[i] = c
+  end
+  f.mas = UI.Texto(f, "GameFontDisableSmall", 34); f.mas:SetPoint("TOPRIGHT", -8, -31); f.mas:SetJustifyH("RIGHT")
+  -- enCols = lista de { clave, resp, pr (texto), pintado } o nil para volver a la línea de texto
+  function f.Columnas(lista)
+    local hay = lista ~= nil and #lista > 0
+    f.quien:SetShown(not hay)
+    for i = 1, 3 do
+      local c, x = f.cols[i], hay and lista[i]
+      c.n:SetShown(x and true or false); c.pr:SetShown(x and true or false)
+      if x then
+        local nombre = x.pintado or FL.Color(x.clave)
+        if x.resp == "os" and not x.pintado then
+          -- un nombre largo se comería la marca de segunda: se acorta el nombre, no la marca
+          local corto = FL.Corto(x.clave)
+          if (strlenutf8 and strlenutf8(corto) or #corto) > 10 then
+            local bytes, vistos = 0, 0
+            for ch in corto:gmatch("[%z\1-\127\194-\244][\128-\191]*") do if vistos >= 9 then break end vistos = vistos + 1; bytes = bytes + #ch end
+            nombre = "|c" .. FL.ColorClase(FL.ClaseDe(x.clave)) .. corto:sub(1, bytes) .. "…|r"
+          end
+        end
+        c.n:SetText(UI.Color("ffff8a3c", tostring(i)) .. "  " .. nombre .. (x.resp == "os" and UI.Color("ff8a93a0", " " .. L["seg."]) or ""))
+        c.pr:SetText(x.pr or "")
+      end
+    end
+    f.mas:SetShown(hay and #lista > 3)
+    if hay and #lista > 3 then f.mas:SetText("+" .. (#lista - 3)) end
+  end
   -- al pasar el ratón por la fila sale la lista entera de los presentes que lo quieren (aquí solo caben tres o cuatro)
-  f:SetScript("OnEnter", function(self) if self.id and FL.TipQuienLoQuiere then FL.TipQuienLoQuiere(self, self.id, rawget(self, "presentes")) end end)
+  f:SetScript("OnEnter", function(self)
+    if not self.id then return end
+    local hay = FL.TipQuienLoQuiere and FL.TipQuienLoQuiere(self, self.id, rawget(self, "presentes"))
+    local detalle = rawget(self, "detalleCoste")
+    if not detalle then return end
+    if not hay then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(UI.NombreObjeto(self.id)) end
+    GameTooltip:AddLine(detalle, 0.75, 0.78, 0.82, true)
+    GameTooltip:Show()
+  end)
   f:SetScript("OnLeave", function() GameTooltip:Hide() end)
   -- dado animado: solo lo ven los empatados en el primer puesto, y desaparece al tirar
   local b = CreateFrame("Button", nil, f)
@@ -238,6 +299,7 @@ PintarDados = function(f)
   local d = f.id and dados[f.id]
   local yo = FL.Yo()
   if not d or not f.textoEmpate then f.dado:Hide(); f.dado.pista:Hide(); return end
+  f.Columnas(nil)
   f.quien:SetText(f.textoEmpate .. "  " .. TextoDados(d))
   local pendiente = d.empatados[yo] and not d.tiradas[yo] and not d.ganador
   local rodando = f.revelar and GetTime() < f.revelar
@@ -277,7 +339,8 @@ end
 -- Si mi libro da otro orden, mando el suyo (todos ven lo mismo) y pido ponerme al día.
 -- Devuelve las filas pintadas (para las pruebas).
 FL.botinDesfasado = false
-function FL.MostrarBotinJefe(ids, jefe, de, orden)
+-- muestra = (solo /ob ejemplo) muestra[n] = lista inventada de { clave, resp, prTexto, pintado } para el objeto n.º n.
+function FL.MostrarBotinJefe(ids, jefe, de, orden, modo, muestra)
   ConstruirBotinJefe()
   FL.cuadro.quieren = nil
   local firma = Firma(ids, jefe)
@@ -286,25 +349,31 @@ function FL.MostrarBotinJefe(ids, jefe, de, orden)
   for _, c in ipairs(MiembrosBanda()) do presentes[c] = true end
   local desfasado = false
   -- Banda de 10: se reparte a dados, así que la ventana solo informa de quién lo tiene en su lista (sin puestos ni PR).
-  local aDados = ADados() or (ids[1] ~= nil and FL.ObjetoADados ~= nil and FL.ObjetoADados(ids[1]) == true)
-  BJ.aDados = aDados
+  modo = modo or ModoBotin(ids, orden ~= nil)
+  local fuera_ = modo == "fuera"
+  local aDados = modo ~= "puntos"
+  BJ.aDados = aDados; BJ.modo = modo
+  local enGrupo = not IsInRaid()
   local n = 0
   for _, id in ipairs(ids) do
     if n >= MAX_BJ then break end
     n = n + 1
     local f = FilaBotinJefe(n)
-    f.id = id; f.textoEmpate = nil; f.revelar = nil; f.presentes = presentes
+    f.id = id; f.textoEmpate = nil; f.revelar = nil; f.presentes = presentes; f.detalleCoste = nil
+    f.Columnas(nil)
     f.icono:Poner(id)
     f.nombre:SetText(UI.NombreObjeto(id))
     local info = FL.InfoObjeto(id)
     if info and info.ilvl and info.ranura and FL.RANURA[info.ranura] then
-      f.coste:SetText((L["%s GP · segunda espec. %s GP"]):format(FL.Num(FL.CosteGP(info.ilvl, info.ranura)), FL.Num(FL.CosteGP(info.ilvl, info.ranura, true))))
+      f.coste:SetText(UI.Color("ffe0b483", (L["%s GP"]):format(FL.Num(FL.CosteGP(info.ilvl, info.ranura)))))
+      if not aDados then f.detalleCoste = (L["Cuesta %s GP · para segunda especialización, %s GP"]):format(FL.Num(FL.CosteGP(info.ilvl, info.ranura)), FL.Num(FL.CosteGP(info.ilvl, info.ranura, true))) end
     else
       f.coste:SetText("")
     end
     local l, fuera = Primeros(id, presentes)
+    if muestra then l, fuera = muestra[n] or {}, 0 end
     local suyo = not aDados and orden and orden[id]
-    if aDados then f.coste:SetText(UI.Color("ffe0b483", L["A dados · no cuesta puntos"])) end
+    if aDados then f.coste:SetText(fuera_ and "" or UI.Color("ffe0b483", L["A dados · no cuesta puntos"])) end
     if suyo then
       for i = 1, 3 do
         local a, b = l[i], suyo[i]
@@ -318,7 +387,11 @@ function FL.MostrarBotinJefe(ids, jefe, de, orden)
       end
     end
     if #l == 0 then
-      f.quien:SetText(UI.Color("ffb4bdc9", L["Nadie de la banda lo tiene en su lista"] .. (fuera > 0 and (L[" · %d fuera de la banda"]):format(fuera) or "")))
+      if enGrupo then
+        f.quien:SetText(UI.Color("ffb4bdc9", L["Nadie del grupo lo tiene en su lista"]))
+      else
+        f.quien:SetText(UI.Color("ffb4bdc9", L["Nadie de la banda lo tiene en su lista"] .. (fuera > 0 and (L[" · %d fuera de la banda"]):format(fuera) or "")))
+      end
     elseif aDados then
       -- quién lo quiere, sin orden de reparto: primero los de Principal, luego los de Segunda, por nombre
       table.sort(l, function(a, b)
@@ -328,7 +401,7 @@ function FL.MostrarBotinJefe(ids, jefe, de, orden)
       local t = {}
       for i = 1, math.min(4, #l) do
         local x = l[i]
-        t[#t + 1] = FL.Color(x.clave) .. UI.Color("ffc0c8d2", " (" .. (x.resp == "os" and L["Segunda"] or L["Principal"]) .. ")")
+        t[#t + 1] = FL.Color(x.clave) .. (x.resp == "os" and UI.Color("ff8a93a0", " " .. L["seg."]) or "")
       end
       if #l > 4 then t[#t + 1] = UI.Color("ffc0c8d2", (L["+%d más"]):format(#l - 4)) end
       f.quien:SetText(UI.Color("ffc0c8d2", L["En su lista: "]) .. table.concat(t, UI.Color("ffc0c8d2", ", ")))
@@ -338,11 +411,14 @@ function FL.MostrarBotinJefe(ids, jefe, de, orden)
         local x = l[i]
         local pr = x.prTexto or FL.Num(FL.Jugador(x.clave).pr, 2)
         local sig = l[i + 1]
-        t[#t + 1] = (L["%d.º %s"]):format(i, FL.Color(x.clave)) .. UI.Color("ffc0c8d2", " (" .. (x.resp == "os" and L["Segunda"] or L["Principal"]) .. ", PR " .. pr .. ")")
+        t[#t + 1] = (L["%d.º %s"]):format(i, x.pintado or FL.Color(x.clave)) .. UI.Color("ffc0c8d2", " (" .. (x.resp == "os" and L["Segunda"] or L["Principal"]) .. ", PR " .. pr .. ")")
       end
       if #l > 3 then t[#t + 1] = UI.Color("ffc0c8d2", (L["+%d más"]):format(#l - 3)) end
       f.quien:SetText(table.concat(t, "  ·  "))
-      local e = Empatados(l)
+      local cols = {}
+      for i, x in ipairs(l) do cols[i] = { clave = x.clave, resp = x.resp, pintado = x.pintado, pr = x.prTexto or FL.Num(FL.Jugador(x.clave).pr, 2) } end
+      f.Columnas(cols)
+      local e = not muestra and Empatados(l)
       if e then
         if not dados[id] then
           local d = { lista = e, empatados = {}, tiradas = {}, ronda = 1 }
@@ -364,53 +440,77 @@ function FL.MostrarBotinJefe(ids, jefe, de, orden)
   for i = n + 1, #filasBJ do filasBJ[i]:Hide() end
   BJ.textos = {}
   for i = 1, n do BJ.textos[i] = filasBJ[i].quien:GetText() end
-  BJ:SetHeight(110 + n * 52)
+  -- con muchos objetos las filas se aprietan para que la ventana no se salga de la pantalla
+  local paso = n > 6 and 56 or 62
+  for i = 1, n do filasBJ[i]:ClearAllPoints(); filasBJ[i]:SetPoint("TOPLEFT", 6, -6 - (i - 1) * paso) end
+  BJ:SetHeight(106 + n * paso)
   BJ.info:SetText(((jefe and jefe ~= "") and (jefe .. " · ") or "") .. (#ids == 1 and L["1 objeto"] or (L["%d objetos"]):format(#ids)) .. (de and (L[" · abrió el cadáver %s"]):format(FL.Color(de)) or ""))
   FL.botinDesfasado = desfasado
-  if aDados then
-    BJ.pie:SetText(L["Solo informa de quién lo tiene en su lista, entre los presentes. Se reparte a dados."])
+  if muestra then
+    BJ.pie:SetText(UI.Color("ffff8a3c", L["EJEMPLO: jugadores y puntos inventados. No se envía ni se apunta nada."]))
+  elseif fuera_ then
+    BJ.pie:SetText(L["Solo informa de quién lo tiene en su lista, entre los presentes. Aquí no hay puntos: ni cuesta ni se apunta."])
+  elseif aDados then
+    BJ.pie:SetText(L["Quién lo tiene en su lista, entre los presentes. Se reparte a dados. «seg.» = segunda especialización."])
     -- la primera vez se aparta hacia abajo: arriba se abre la ventana de la tirada
     if rawget(BJ, "apartada") ~= true then BJ.apartada = true; BJ:ClearAllPoints(); BJ:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 150) end
   elseif desfasado then
     BJ.pie:SetText(UI.Color("ffffaa00", L["Tu libro va atrasado: se muestra el orden de quien abrió el cadáver y se pide la puesta al día."]))
     if FL.Hola then pcall(FL.Hola) end
   else
-    BJ.pie:SetText(L["Primero, segundo y tercero según la lista de cada uno y su PR, solo entre los presentes. Lo que entregue el oficial se apunta en el libro."])
+    BJ.pie:SetText(L["Orden por lista y PR, solo entre los presentes. «seg.» = segunda especialización. Pasa el ratón para ver a todos y el coste."])
   end
   BJ:Show()
   return n
 end
 
-local function AbrirBotinJefe(ids, jefe, de, firma, orden)
+local function AbrirBotinJefe(ids, jefe, de, firma, orden, modo)
   if ultimoBotin.firma == firma and time() - ultimoBotin.t < 1800 then return false end
   ultimoBotin.firma, ultimoBotin.t = firma, time()
   if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) then
-    botinPendiente = { ids = ids, jefe = jefe, de = de, orden = orden }
+    botinPendiente = { ids = ids, jefe = jefe, de = de, orden = orden, modo = modo }
     return true
   end
-  FL.MostrarBotinJefe(ids, jefe, de, orden)
+  FL.MostrarBotinJefe(ids, jefe, de, orden, modo)
   return true
 end
 FL.Evento("PLAYER_REGEN_ENABLED", function()
-  if botinPendiente then local p = botinPendiente; botinPendiente = nil; pcall(FL.MostrarBotinJefe, p.ids, p.jefe, p.de, p.orden) end
+  if botinPendiente then local p = botinPendiente; botinPendiente = nil; pcall(FL.MostrarBotinJefe, p.ids, p.jefe, p.de, p.orden, p.modo) end
 end)
 
 -- /ob ejemplo: la ventana «Botín del jefe» con dos objetos de banda, para verla sin esperar a que caiga nada.
 -- Solo se abre en esta pantalla: no se manda a nadie ni se apunta nada.
 function FL.EjemploBotin()
   if (InCombatLockdown and InCombatLockdown()) then FL.Msg(L["En combate no se puede abrir: prueba al salir."]) return end
+  -- tres épicos de equipo del primer jefe de una banda por puntos (si todas van a dados, de la primera):
+  -- así se ve como en una raid de verdad, con coste y orden donde los hay
+  local banda
+  for _, x in ipairs(FL.BANDAS or {}) do if not FL.BandaADados(x.nombre) then banda = x break end end
+  banda = banda or (FL.BANDAS or {})[1]
   local ids = {}
-  for id in pairs(FL.OBJETOS_NIVEL or {}) do ids[#ids + 1] = id end
-  table.sort(ids)
-  if #ids < 2 then return end
-  FL.MostrarBotinJefe({ ids[1], ids[2] }, L["Ejemplo"])
-  FL.Msg(L["Ventana de ejemplo: así se ve cuando alguien abre un cadáver con un épico. No se envía ni se apunta nada."])
+  for _, j in ipairs(banda and banda.jefes or {}) do
+    for _, o in ipairs(j.objetos) do
+      if #ids < 3 and (o[4] or 0) >= 4 and FL.EsEquipo(o) then ids[#ids + 1] = o[1] end
+    end
+    if #ids >= 3 then break end
+  end
+  if #ids == 0 then return end
+  local dados_ = FL.BandaADados(banda.nombre)
+  -- jugadores inventados: el primero con cinco interesados, el segundo con uno de segunda especialización, el tercero sin nadie
+  local function J(nombre, clase, resp, pr) return { clave = nombre, resp = resp, prTexto = FL.Num(pr, 2), pintado = "|c" .. FL.ColorClase(clase) .. nombre .. "|r" } end
+  local muestra = {
+    { J("Thrakka", "WARRIOR", "ms", 3.42), J("Zulmara", "SHAMAN", "ms", 2.87), J("Borgrim", "HUNTER", "ms", 1.95), J("Nessa", "ROGUE", "os", 4.10), J("Okul", "DRUID", "os", 0.66) },
+    { J("Velisa", "PRIEST", "ms", 2.31), J("Durnak", "MAGE", "os", 3.05) },
+  }
+  FL.MostrarBotinJefe(ids, (L["Ejemplo · %s"]):format(banda.nombre), nil, nil, dados_ and "dados" or "puntos", muestra)
+  FL.Msg(L["Ventana de ejemplo con jugadores y puntos inventados. No se envía ni se apunta nada."])
 end
 
 -- Quien abre el cadáver: manda la lista a la banda (LB) y abre su ventana.
 function FL.AnunciarBotinJefe()
-  if not BotinActivo() or not GetNumLootItems then return end
-  local aDados = ADados()   -- a dados la ventana solo informa de quién lo tiene en su lista: no viaja ningún orden
+  if not BotinActivo() or not GetNumLootItems or not EnBandaConocida() then return end
+  -- a dados o fuera de banda la ventana solo informa de quién lo tiene en su lista: no viaja ningún orden
+  local aDados = not EnBandaConocida() or ADados()
   local ids = {}
   for slot = 1, (GetNumLootItems() or 0) do
     local link = GetLootSlotLink(slot)
@@ -421,7 +521,7 @@ function FL.AnunciarBotinJefe()
   if #ids == 0 then return end
   local jefe = FL.ultimoJefe and GetTime() - FL.ultimoJefe.cuando < 1200 and FL.ultimoJefe.nombre or ""
   local firma = Firma(ids, jefe)
-  if AbrirBotinJefe(ids, jefe, FL.Yo(), firma) and not FL.modoPrueba then
+  if AbrirBotinJefe(ids, jefe, FL.Yo(), firma, nil, ModoBotin(ids, false)) and not FL.modoPrueba then
     -- con cada objeto van sus tres primeros según mi libro: id:clave/resp,clave/resp,...
     FL.cuadro.quieren = nil
     local presentes = {}
@@ -439,7 +539,7 @@ function FL.AnunciarBotinJefe()
 end
 FL.Evento("LOOT_OPENED", function() pcall(FL.AnunciarBotinJefe) end)
 
-function FL.RecibirBotinJefe(datos, de)
+function FL.RecibirBotinJefe(datos, de, tipo)
   if not BotinActivo() then return end
   local p = FL.Partir(datos, "^")
   local jefe = FL.Desesc(p[1] or "")
@@ -455,7 +555,9 @@ function FL.RecibirBotinJefe(datos, de)
     end
   end
   if #ids == 0 then return end
-  AbrirBotinJefe(ids, jefe, de, Firma(ids, jefe), orden)
+  local modo = ModoBotin(ids, true)
+  if modo == "fuera" then return end   -- mazmorra, mundo abierto u otra banda: ahí no sale
+  AbrirBotinJefe(ids, jefe, de, Firma(ids, jefe), modo == "puntos" and orden or nil, modo)
 end
 
 -------------------------------------------------------------------------------
@@ -1339,7 +1441,7 @@ end
 FL.Evento("LOOT_OPENED", function()
   if not FL.op or not FL.op.abrirReparto then return end
   local ml = MaestroDespojador()
-  if IsInRaid() and FL.EsOficial() and (ml == FL.Yo() or (ml == nil and UnitIsGroupLeader and UnitIsGroupLeader("player"))) then
+  if IsInRaid() and EnBandaConocida() and FL.EsOficial() and (ml == FL.Yo() or (ml == nil and UnitIsGroupLeader and UnitIsGroupLeader("player"))) then
     local hay = false
     for slot = 1, (GetNumLootItems() or 0) do
       local _, _, _, _, calidad = GetLootSlotInfo(slot)
@@ -1529,7 +1631,7 @@ function FL.MensajeReparto(tipo, datos, de)
     for id, a in pairs(ajenas) do if a.ses == FL.Desesc(p[1]) and tostring(a.idx) == (p[2] or "") then ajenas[id] = nil end end
     FL.RefrescarPeticiones()
   elseif tipo == "LB" or tipo == "LJ" then
-    FL.RecibirBotinJefe(datos, de)
+    FL.RecibirBotinJefe(datos, de, tipo)
   elseif tipo == "LD" then
     FL.RecibirDado(tonumber(p[1]), tonumber(p[2]), de)
   elseif tipo == "LQ" then

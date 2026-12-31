@@ -686,7 +686,7 @@ local function ConstruirOpciones()
   if opciones then return opciones end
   opciones = CreateFrame("Frame", "OathboundOpciones")
   opciones.name = L["Oathbound"]
-  local t = opciones:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge"); t:SetPoint("TOPLEFT", 16, -16); t:SetText(L["Oathbound "] .. FL.VERSION)
+  local t = opciones:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge"); t:SetPoint("TOPLEFT", 16, -16); t:SetText(L["Oathbound "] .. FL.VersionCompleta())
   local s = opciones:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); s:SetPoint("TOPLEFT", 16, -40); s:SetWidth(560); s:SetJustifyH("LEFT")
   s:SetText(L["Reparto de botín por puntos (EPGP) con historial público. La ventana se abre con el botón del minimapa (o con /ob). Las reglas del reparto las cambian los administradores en la ventana, no aquí."])
   local y = -80

@@ -2711,17 +2711,18 @@ end, actualizar = function(v)
     local claves = {}
     for clave in pairs(FL.roster) do claves[#claves + 1] = clave end
     table.sort(claves)
-    local con, sin = 0, 0
+    local con, sin, alDia = 0, 0, 0
     for _, clave in ipairs(claves) do
       local ver = FL.versiones[clave] or (g.fichas[clave] and g.fichas[clave].version)
       if ver then con = con + 1 else sin = sin + 1 end
+      if ver and FL.CompararVersion(ver, FL.VersionRed()) >= 0 then alDia = alDia + 1 end
       local vieja = ver and FL.VersionMenor(ver, "0.3.12")
       -- misma versión a la vista, pero le falta alguna revisión
       local atrasada = ver and FL.VersionVisible(ver) == FL.VERSION and FL.CompararVersion(ver, FL.VersionRed()) < 0
-      l[#l + 1] = (L["%s  %s  %s"]):format(FL.Color(clave), ver and UI.Color(FL.CompararVersion(ver, FL.VersionRed()) >= 0 and "ff66d19e" or (vieja and "ffff5555" or "ffffc44d"), FL.VersionVisible(ver) .. (atrasada and L[" (sin actualizar)"] or "")) or UI.Color("ffa0aab6", L["sin addon (o no visto)"]),
+      l[#l + 1] = (L["%s  %s  %s"]):format(FL.Color(clave), ver and UI.Color(FL.CompararVersion(ver, FL.VersionRed()) >= 0 and "ff66d19e" or (vieja and "ffff5555" or "ffffc44d"), FL.VersionCompleta(ver) .. (atrasada and L[" (sin actualizar)"] or "")) or UI.Color("ffa0aab6", L["sin addon (o no visto)"]),
         (FL.Conectado(clave) and UI.Color("ff66d19e", L["conectado"] .. " ") or "") .. (vieja and UI.Color("ffff5555", L["no recibe los apuntes nuevos: que actualice"]) or ""))
     end
-    table.insert(l, 2, (L["%d con addon · %d sin ver · tu versión %s"]):format(con, sin, FL.VERSION))
+    table.insert(l, 2, (L["Tu versión: %s · %d al día · %d sin actualizar · %d sin addon o sin ver"]):format(FL.VersionCompleta(), alDia, con - alDia, sin))
     v.addonT:SetText(table.concat(l, "\n"))
     v.addonS.contenido:SetHeight((v.addonT:GetStringHeight() or 600) + 20)
   end
@@ -3084,7 +3085,7 @@ function FL.Mostrar(cual)
   UI.RepasarLetra()
   do
     local nueva = FL.VersionNueva and FL.VersionNueva()
-    F.verNueva:SetText(nueva and UI.Color("ffffc44d", FL.VersionVisible(nueva) == FL.VERSION and L["Actualización disponible: descárgala en botin (Discord)"]
+    F.verNueva:SetText(nueva and UI.Color("ffffc44d", FL.VersionVisible(nueva) == FL.VERSION and (L["Actualización disponible (%s): descárgala en botin (Discord)"]):format(FL.VersionCompleta(nueva))
       or (L["Versión nueva %s: descárgala en botin (Discord)"]):format(FL.VersionVisible(nueva))) or "")
   end
   cual = cual or vistaActual or "menu"

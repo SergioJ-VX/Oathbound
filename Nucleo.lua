@@ -14,13 +14,19 @@ local time = FL.Tiempo
 FL.VERSION = "1.0.0"
 -- Revisión interna: el número que se ve se queda en 1.0.0 (decisión de la casa), así que cada entrega nueva sube
 -- este. Viaja entre addons como «1.0.0.N» para poder avisar de que hay una copia más reciente; no se enseña.
-FL.REVISION = 34
+FL.REVISION = 35
 FL.VERSION_RED = FL.VERSION .. "." .. FL.REVISION
 function FL.VersionRed() return FL.VERSION .. "." .. FL.REVISION end
 -- Lo que se enseña de una versión recibida: sin la revisión («1.0.0.3» -> «1.0.0»).
 function FL.VersionVisible(v)
   v = tostring(v or "")
   return v:match("^(%d+%.%d+%.%d+)%.%d+$") or v
+end
+-- La versión con su revisión a la vista: "1.0.0.34" -> "1.0.0 · r34". Así se distingue quién lleva la última copia.
+function FL.VersionCompleta(v)
+  v = tostring(v or FL.VersionRed())
+  local base, rev = v:match("^(%d+%.%d+%.%d+)%.(%d+)$")
+  return base and (base .. " · r" .. rev) or v
 end
 FL.PREFIJO = "Oathbound"   -- prefijo de los mensajes de addon. Hasta la revisión 26 era otro: aquellas versiones no se entienden con esta
 FL.ADDON = "Oathbound"   -- nombre de la carpeta
@@ -519,7 +525,7 @@ SlashCmdList.OATHBOUND = function(txt)
     local g = FL.G()
     local n = 0
     if g then for _ in pairs(g.libro) do n = n + 1 end end
-    FL.Msg((L["versión %s · %s · %s · %d apuntes · hermandad: %s%s"]):format(FL.VERSION, FL.Yo(), FL.NOMBRE_ROL[FL.Rol()] or "?", n,
+    FL.Msg((L["versión %s · %s · %s · %d apuntes · hermandad: %s%s"]):format(FL.VersionCompleta(), FL.Yo(), FL.NOMBRE_ROL[FL.Rol()] or "?", n,
       FL.ClaveGremio() or "ninguna", FL.modoPrueba and L[" · MODO DE PRUEBA"] or ""))
   else
     FL.Msg("/ob · /ob puntos · /ob historial · /ob botin · /ob bandas · /ob calendario · /ob reglas · /ob ficha [nombre] · /ob reparto · /ob registro · /ob opciones · /ob prueba · /ob ejemplo · /ob sync · /ob estado")

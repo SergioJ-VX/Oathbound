@@ -2,6 +2,9 @@
 
 ## 1.0.0
 
+- La revisión se ve junto a la versión (1.0.0 · r35): en «Quién tiene el addon», en los avisos de actualización y en /ob estado. / The revision now shows next to the version (1.0.0 · r35): in the addon list, update notices and /ob estado.
+- «Botín del jefe» con más aire: los tres primeros en columnas con su PR, coste en una sola cifra y el detalle al pasar el ratón. / Boss loot window with more room: top three in columns with their PR, a single cost figure and the detail on hover.
+- La ventana «Botín del jefe» solo sale dentro de las bandas cuyo botín lleva el addon; en mazmorras y fuera de ellas ya no aparece. / The boss loot window only appears inside the raids whose loot the addon tracks; it no longer shows in dungeons or elsewhere.
 - /ob ejemplo abre la ventana «Botín del jefe» con objetos de ejemplo, sin enviar ni apuntar nada. / /ob ejemplo opens the boss loot window with sample items; nothing is sent or recorded.
 - Reglas: la reserva recibe un 10 % del EP de la noche, que da un administrador a mano. / Rules: standby gets 10% of the night's EP, given by hand by an administrator.
 - Calendario: apuntarse no depende de que haya un oficial conectado; vale la hora a la que otro miembro vio la inscripción. / Calendar: signing up no longer depends on an officer being online; the time another member first saw the sign-up is what counts.

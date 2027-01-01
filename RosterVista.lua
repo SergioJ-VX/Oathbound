@@ -151,6 +151,13 @@ FL.vistas.roster = { construir = function(v, c)
           local x = est.x
           if x and x.propuesto then FL.RosterRepartir(); cambios.grupo = x.grupo ~= o[1] and o[1] or false end
         end
+        if campo == "plaza" and est.ambito == "evento" and (o[1] == "fijo" or o[1] == "reserva") then
+          -- en «Próxima banda» Fijo y Reserva son el sitio en ESA raid; la plaza del roster se cambia en «Raid de 20»
+          local ev = FL.AnalizarRoster("evento", est.evento).evento
+          if ev then Hacer(FL.SitioEnRaid(ev.id, est.sel, o[1] == "reserva")) end
+          FL.Refrescar()
+          return
+        end
         Hacer(FL.RosterCambiar(est.sel, cambios))
       end)
       b.nombreBoton = o[2]
@@ -275,9 +282,15 @@ end, actualizar = function(v)
     local d = FL.PlazaDe(x.clave)
     v.nombre:SetText(UI.Color(FL.ColorClase(x.clase), FL.Corto(x.clave)) .. UI.Color("ffc0c8d2", ("  %s %s"):format(FL.NombreClase(x.clase), x.nivel)))
     local puede = FL.PUEDE_PAPEL[x.clase or ""] or {}
+    local insEv = est.ambito == "evento" and R.evento and R.evento.inscritos[x.clave]
     for campo, bs in pairs(v.bs) do
       for k, b in pairs(bs) do
         local marcado = d[campo] == k or (campo == "papel" and not d.papel and x.papel == k) or (campo == "papelGrupo" and not d.papelGrupo and x.papel == k) or (campo == "grupo" and x.propuesto and x.grupo == k)
+        if campo == "plaza" and est.ambito == "evento" and (k == "fijo" or k == "reserva") then
+          -- en «Próxima banda» estos dos botones dicen dónde está en ESA raid
+          local enReserva = insEv and (insEv.porOficial or insEv.estado == "reserva")
+          marcado = insEv and insEv.estado ~= "no" and ((k == "reserva") == (enReserva and true or false))
+        end
         b:Destacar(marcado and true or false)   -- el elegido, en brasa; pulsarlo otra vez lo quita
         if campo == "papel" or campo == "papelGrupo" then b:SetEnabled(puede[k] == true)
         elseif campo == "segundo" then b:SetEnabled(puede[k] == true and x.papel ~= k)

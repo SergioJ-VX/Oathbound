@@ -785,6 +785,9 @@ function FL.Eventos(soloFirmes)
       if e.z == "cancelado" then x.cancelado = true end
     elseif e.k == "inscr" and e.x and ev[e.x] and e.p and e.p[1] then
       ev[e.x].inscritos[e.p[1]] = { estado = e.z, t = e.t, nota = e.n, prov = pr or nil }
+    elseif e.k == "sitio" and ev[e.x] and not c.anuladas[e.id] then
+      local x = ev[e.x]
+      x.sitio = x.sitio or {}; x.sitio[e.p[1]] = e.z == "reserva" or nil
     end
   end
   for _, x in ipairs(orden) do
@@ -796,7 +799,10 @@ function FL.Eventos(soloFirmes)
     table.sort(l, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.clave < b.clave end)
     x.si, x.reserva, x.no = {}, {}, {}
     for _, i in ipairs(l) do
-      if i.estado == "si" then
+      if i.estado == "si" and x.sitio and x.sitio[i.clave] then
+        -- un oficial lo ha dejado en reserva para esta banda: no ocupa hueco, aunque su inscripción siga siendo «Voy»
+        i.porOficial = true; x.inscritos[i.clave].porOficial = true; x.reserva[#x.reserva + 1] = i
+      elseif i.estado == "si" then
         -- los que no caben pasan a reserva por orden de llegada
         if #x.si < x.plazas then x.si[#x.si + 1] = i else i.sinHueco = true; x.reserva[#x.reserva + 1] = i end
       elseif i.estado == "reserva" then x.reserva[#x.reserva + 1] = i
@@ -951,6 +957,19 @@ function FL.Inscribirse(id, estado, nota)
   if not FL.ESTADOS_INSCR[estado or ""] then return nil, L["Apunte incompleto."] end
   if (x.cuando or 0) < time() - 6 * 3600 then return nil, L["Esa banda ya pasó."] end
   return FL.Apuntar({ k = "inscr", x = id, z = estado, n = nota and nota:sub(1, 60) or nil })
+end
+
+-- Oficiales: dejar en reserva para ESTA banda a alguien que puso «Voy» (reserva = true) o devolverle su sitio.
+function FL.SitioEnRaid(id, clave, reserva)
+  local x = FL.EventoPorId(id)
+  if not x then return nil, L["Esa banda ya no está en el calendario."] end
+  if FL.EventoCerrado(x) then return nil, L["Esa banda ya pasó o está cancelada: no se puede cambiar."] end
+  local i = x.inscritos[clave]
+  if not i or i.estado == "no" then return nil, L["No se ha apuntado a esta banda."] end
+  if i.estado == "reserva" then return nil, L["Eligió «Reserva» por su cuenta: solo esa persona puede cambiarlo."] end
+  local ya = x.sitio and x.sitio[clave] or false
+  if ya == (reserva and true or false) then return true end
+  return FL.Apuntar({ k = "sitio", x = id, p = { clave }, z = reserva and "reserva" or "libre" })
 end
 
 function FL.MiInscripcion(x) return x and x.inscritos[FL.Yo()] end

@@ -662,13 +662,14 @@ function FL.Rotacion()
       for clave, ins in pairs(prox.inscritos or {}) do
         if FL.EnHermandad(clave) then
           usados[clave] = true
-          local z = ins.estado
+          local z = (ins.porOficial and ins.estado == "si") and "oficial" or ins.estado
           local antes = cx and EstadoEn(cx, clave, cierre)
           if z == "si" then
             local p = Papel(clave)
             if cerrada and antes ~= "si" then P.porClave[clave] = { estado = "tarde", motivo = L["Se apuntó con la lista cerrada: entra si queda hueco."] }
             elseif not p then P.porClave[clave] = { estado = "sinpapel", motivo = L["Sin papel conocido: dáselo en el Roster."] }
             else local l = porPapel[p]; l[#l + 1] = clave end
+          elseif z == "oficial" then P.porClave[clave] = { estado = "reserva", motivo = L["Un oficial la deja en reserva en esta banda."] }
           elseif z == "reserva" then P.porClave[clave] = { estado = "reserva", motivo = L["Se ofrece a descansar."] }
           elseif z == "no" then P.porClave[clave] = { estado = "no", motivo = L["Ha avisado de que no va."] } end
         end

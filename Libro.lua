@@ -6,7 +6,9 @@ local _, FL = ...
 local time = FL.Tiempo   -- la hora del servidor (Nucleo.lua)
 local L = FL.L
 
-FL.TIPOS = { ep = true, gp = true, anula = true, reglas = true, rol = true, inicio = true, enlace = true, evento = true, inscr = true, plaza = true, jugaron = true, conect = true, sello = true }
+FL.TIPOS = { ep = true, gp = true, anula = true, reglas = true, rol = true, inicio = true, enlace = true, evento = true, inscr = true, plaza = true, jugaron = true, conect = true, sello = true, sitio = true }
+-- «sitio»: un oficial deja en reserva, para UNA banda del calendario (x), a alguien que puso «Voy» (z = "reserva"),
+-- o le devuelve su sitio (z = "libre"). No toca la inscripción de la persona ni su plaza del roster.
 -- «sello»: un oficial deja constancia de cuándo le llegó de verdad una inscripción que traía una fecha atrasada
 -- (x = id de la inscripción). Desde entonces esa inscripción cuenta con la hora del sello, no con la que decía.
 -- «conect»: quién de los apuntados que no estaban dentro seguía conectado al morir un jefe (b, x = banda del
@@ -19,7 +21,7 @@ FL.TIPOS = { ep = true, gp = true, anula = true, reglas = true, rol = true, inic
 -- plaza = sitio de alguien en el roster de raid (p = {quien}, z = fijo | reserva | prueba | fuera, r papel, s segunda función, o grupo de 10: A o B
 --   con la letra del papel que hace allí si es otro). Manda el último de cada persona; lo ven los oficiales (ver Roster.lua).
 -- Lo que deja sin efecto «Empezar de cero» (ver FL.Calcular): lo que se genera jugando o probando, no la configuración.
-FL.BORRABLE = { ep = true, gp = true, anula = true, enlace = true, evento = true, inscr = true, jugaron = true, conect = true, sello = true }
+FL.BORRABLE = { ep = true, gp = true, anula = true, enlace = true, evento = true, inscr = true, jugaron = true, conect = true, sello = true, sitio = true }
 FL.ESTADOS_INSCR = { si = true, reserva = true, no = true }
 
 FL.REGLAS_BASE = {
@@ -325,6 +327,7 @@ function FL.Valido(e)
     if e.v ~= e.v or math.abs(e.v) > 100000 then return false end
   end
   if (e.k == "anula" or e.k == "sello") and type(e.x) ~= "string" then return false end
+  if e.k == "sitio" and (type(e.x) ~= "string" or not e.p or #e.p ~= 1 or (e.z ~= "reserva" and e.z ~= "libre")) then return false end
   if e.k == "reglas" and type(e.c) ~= "table" then return false end
   if e.k == "rol" and (not e.p or #e.p ~= 1 or not FL.ROLES_VALIDOS[e.z or ""]) then return false end
   if e.k == "enlace" and (type(e.m) ~= "string" or not e.m:find("^https?://")) then return false end
@@ -719,6 +722,9 @@ function FL.Calcular()
           if not l then l = {}; x.ins[quien] = l end
           l[#l + 1] = e
         end
+      elseif e.k == "sitio" then
+        local x = calEv[e.x]
+        if x then x.sitio = x.sitio or {}; x.sitio[e.p[1]] = e.z == "reserva" or nil end
       elseif e.k == "rol" then
         local quien = e.p[1]
         if e.z == "mt" or e.z == "ot" then tanques[quien] = e.z
@@ -817,7 +823,7 @@ function FL.Calcular()
             if not N.dentro[c] and not visto[c] then
               local z = EstadoInscr(x, c)
               if z then visto[c] = true end
-              if z == "si" then faltas[c] = (faltas[c] or 0) + 1 end
+              if z == "si" and not (x.sitio and x.sitio[c]) then faltas[c] = (faltas[c] or 0) + 1 end
             end
           end
         end

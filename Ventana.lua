@@ -1508,6 +1508,7 @@ local function PonerFilaPapel(f, d)
     local avisos = {}
     if extra ~= "" then avisos[1] = extra end   -- con un nombre largo el papel no cabe: sale entero al pasar el ratón
     if ins.sinHueco then avisos[#avisos + 1] = L["sin hueco: pasa a reserva"] end
+    if ins.porOficial then avisos[#avisos + 1] = L["puso «Voy»; un oficial la deja en reserva"] end
     if ins.nota and ins.nota ~= "" then avisos[#avisos + 1] = "“" .. ins.nota .. "”" end
     b.ayuda = #avisos > 0 and table.concat(avisos, "\n") or false
     if ins.nota and ins.nota ~= "" then extra = extra .. (extra ~= "" and " · " or "") .. L["nota"] end

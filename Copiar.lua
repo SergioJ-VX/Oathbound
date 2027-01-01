@@ -113,7 +113,7 @@ function FL.TextoDiscord()
             if p20 then roles[#roles + 1] = table.concat({ "R", Plano(clave), p20, p10 }, "\t") end
           end
           if s.estado ~= "no" and FL.EnHermandad(clave) then apuntados = apuntados + 1 end
-          local z, dif, nota = (s.estado or ""):sub(1, 1), (s.t or base) - base, notas and Plano(s.nota) or ""
+          local z, dif, nota = (s.porOficial and "r") or (s.estado or ""):sub(1, 1), (s.t or base) - base, notas and Plano(s.nota) or ""
           if nota == "" and breves[z] and dif >= 0 then breves[z][#breves[z] + 1] = B36(num[clave]) .. "." .. B36(dif)
           else out[#out + 1] = table.concat({ "I", num[clave], z, dif, nota }, "\t") end
         end

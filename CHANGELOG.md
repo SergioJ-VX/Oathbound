@@ -1,5 +1,9 @@
 # Cambios · Changelog
 
+## 1.0.3
+
+- Roster > «Próxima banda»: los botones Fijo y Reserva de la ficha valen solo para esa raid. Con Reserva, quien puso «Voy» pasa a reserva y deja el hueco libre en el calendario, la portada y Discord; con Fijo vuelve a su sitio. No cambia su inscripción ni su plaza en «Raid de 20». / Roster > Next raid: the Core and Reserve buttons apply to that raid only. Reserve moves someone who signed Going to reserve and frees the slot everywhere; Core gives it back. Their sign-up and 20-man seat stay as they are.
+
 ## 1.0.2
 
 - Roster: el papel «En 10», una vez elegido, se queda aunque coincida con el de la raid de 20 o este cambie después. / Roster: the 10-man role, once chosen, stays even if it matches the 20-man role or that one changes later.

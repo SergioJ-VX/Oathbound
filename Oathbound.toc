@@ -4,7 +4,7 @@
 ## Notes-esES: Asistente de hermandad: calendario de bandas con inscripción, reparto de botín justo (EPGP) con historial público de quién recibió qué y por qué, listas de deseos, estado de las bandas y rendimiento.
 ## Notes-esMX: Asistente de hermandad: calendario de bandas con inscripción, reparto de botín justo (EPGP) con historial público de quién recibió qué y por qué, listas de deseos, estado de las bandas y rendimiento.
 ## Author: Sergio
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: OathboundDB
 ## DefaultState: enabled
 ## IconTexture: Interface\AddOns\Oathbound\Logo

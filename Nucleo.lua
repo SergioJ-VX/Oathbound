@@ -11,10 +11,10 @@ function FL.Tiempo(t)
   return s and s > 1e9 and s or time()
 end
 local time = FL.Tiempo
-FL.VERSION = "1.0.0"
--- Revisión interna: el número que se ve se queda en 1.0.0 (decisión de la casa), así que cada entrega nueva sube
--- este. Viaja entre addons como «1.0.0.N» para poder avisar de que hay una copia más reciente; no se enseña.
-FL.REVISION = 36
+FL.VERSION = "1.0.1"
+-- Cada entrega sube el número de versión (1.0.1, 1.0.2...). La revisión sube con él y nunca vuelve atrás: viaja
+-- entre addons detrás de la versión («1.0.1.37») para avisar de que hay una copia más reciente, pero no se enseña.
+FL.REVISION = 37
 FL.VERSION_RED = FL.VERSION .. "." .. FL.REVISION
 function FL.VersionRed() return FL.VERSION .. "." .. FL.REVISION end
 -- Lo que se enseña de una versión recibida: sin la revisión («1.0.0.3» -> «1.0.0»).
@@ -22,12 +22,8 @@ function FL.VersionVisible(v)
   v = tostring(v or "")
   return v:match("^(%d+%.%d+%.%d+)%.%d+$") or v
 end
--- La versión con su revisión a la vista: "1.0.0.34" -> "1.0.0 · r34". Así se distingue quién lleva la última copia.
-function FL.VersionCompleta(v)
-  v = tostring(v or FL.VersionRed())
-  local base, rev = v:match("^(%d+%.%d+%.%d+)%.(%d+)$")
-  return base and (base .. " · r" .. rev) or v
-end
+-- La versión tal como se enseña, sin la revisión («1.0.1.37» -> «1.0.1»). Sin argumento, la mía.
+function FL.VersionCompleta(v) return FL.VersionVisible(v or FL.VersionRed()) end
 FL.PREFIJO = "Oathbound"   -- prefijo de los mensajes de addon. Hasta la revisión 26 era otro: aquellas versiones no se entienden con esta
 FL.ADDON = "Oathbound"   -- nombre de la carpeta
 

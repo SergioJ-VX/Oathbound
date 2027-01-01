@@ -82,7 +82,7 @@ function FL.TextoDiscord()
     if not p or not p.papel or p.fuente == "clase" then return nil end   -- cazador, mago, pícaro o brujo sin papel puesto: ya salen de daño
     local p20 = LETRA_PAPEL[p.papel]
     local dec = FL.PlazaDe and FL.PlazaDe(clave)
-    return p20, (dec and dec.grupo and LETRA_PAPEL[dec.papelGrupo or ""]) or p20
+    return p20, (dec and LETRA_PAPEL[dec.papelGrupo or ""]) or p20   -- «En 10» vale tenga o no grupo asignado
   end
   local function Montar(i1, i2, notas, d, h)
     local cab, gente, num, out = { ("C\t%d\t%d"):format(c.corte or 0, ahora) }, {}, {}, {}

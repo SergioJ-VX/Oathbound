@@ -386,7 +386,7 @@ local function PapelesDe(x)
   local pl = FL.PLANTILLA and FL.PLANTILLA[tam]
   if not pl or not FL.PapelDe then return (L["Apuntados %d de %d"]):format(#x.si, x.plazas or 0) end
   local n = { tank = 0, heal = 0, dps = 0 }
-  for _, i in ipairs(x.si) do local p = FL.PapelDe(i.clave) or "dps"; n[p] = (n[p] or 0) + 1 end
+  for _, i in ipairs(x.si) do local p = FL.PapelEnRaid(i.clave, x.plazas) or "dps"; n[p] = (n[p] or 0) + 1 end
   local t = {}
   for _, p in ipairs({ { "tank", L["tanques"] }, { "heal", L["sanadores"] }, { "dps", L["daño"] } }) do
     local quiere = FL.Plantilla(pl[p[1]])
@@ -1402,7 +1402,7 @@ end, actualizar = function(v)
   -- apuntados por papel (bandas por jugar, y también en curso)
   if futura or E.estado == "encurso" or E.estado == "cancelada" then
     local porPapel = { tank = {}, heal = {}, dps = {} }
-    for _, i in ipairs(x.si) do local p = FL.PapelDe(i.clave); porPapel[p] = porPapel[p] or {}; table.insert(porPapel[p], i) end
+    for _, i in ipairs(x.si) do local p = FL.PapelEnRaid(i.clave, x.plazas); porPapel[p] = porPapel[p] or {}; table.insert(porPapel[p], i) end
     Fila({ tipo = "cab", texto = (L["Apuntados (%d de %d)"]):format(#x.si, x.plazas or 0)
       .. ((futura and x.huecos > 0) and UI.Color("ffffc44d", "  ·  " .. (L["faltan %d"]):format(x.huecos)) or ""), alto = 26 })
     local g = {
@@ -1504,7 +1504,7 @@ local function PonerFilaPapel(f, d)
     end
     b.clave = ins.clave
     UI.PonerIconoClase(b.icono, FL.ClaseDe(ins.clave))   -- icono y nombre con el color de su clase
-    local extra = d.conPapel and (FL.NOMBRE_PAPEL[FL.PapelDe(ins.clave)] or "") or ""
+    local extra = d.conPapel and (FL.NOMBRE_PAPEL[FL.PapelEnRaid(ins.clave, d.plazas)] or "") or ""
     local avisos = {}
     if extra ~= "" then avisos[1] = extra end   -- con un nombre largo el papel no cabe: sale entero al pasar el ratón
     if ins.sinHueco then avisos[#avisos + 1] = L["sin hueco: pasa a reserva"] end
@@ -1834,11 +1834,11 @@ end, actualizar = function(v)
     d[#d + 1] = { tipo = "cab", texto = (L["Van (%d)"]):format(#x.si), alto = 26 }
     for _, p in ipairs(FILAS_PAPEL) do
       local gente = {}
-      for _, ins in ipairs(x.si) do if (FL.PapelDe(ins.clave) or "dps") == p[1] then gente[#gente + 1] = ins end end
+      for _, ins in ipairs(x.si) do if (FL.PapelEnRaid(ins.clave, x.plazas) or "dps") == p[1] then gente[#gente + 1] = ins end end
       d[#d + 1] = { tipo = "papel", papel = p[1], rotulo = p[2], color = p[3], gente = gente, quiere = plantilla and FL.Plantilla(plantilla[p[1]]) or nil, alto = AltoFilaPapel(#gente) }
     end
-    if #x.reserva > 0 then d[#d + 1] = { tipo = "papel", papel = "reserva", rotulo = L["Reserva"], color = { 0.75, 0.78, 0.82 }, gente = x.reserva, conPapel = true, alto = AltoFilaPapel(#x.reserva) } end
-    if #x.no > 0 then d[#d + 1] = { tipo = "papel", papel = "no", rotulo = L["No van"], color = { 0.80, 0.25, 0.22 }, gente = x.no, conPapel = true, alto = AltoFilaPapel(#x.no) } end
+    if #x.reserva > 0 then d[#d + 1] = { tipo = "papel", papel = "reserva", rotulo = L["Reserva"], color = { 0.75, 0.78, 0.82 }, gente = x.reserva, conPapel = true, plazas = x.plazas, alto = AltoFilaPapel(#x.reserva) } end
+    if #x.no > 0 then d[#d + 1] = { tipo = "papel", papel = "no", rotulo = L["No van"], color = { 0.80, 0.25, 0.22 }, gente = x.no, conPapel = true, plazas = x.plazas, alto = AltoFilaPapel(#x.no) } end
   end
   v.detalle:Poner(d)
   if of then
@@ -2721,7 +2721,7 @@ end, actualizar = function(v)
       if ver and FL.CompararVersion(ver, FL.VersionRed()) >= 0 then alDia = alDia + 1 end
       local vieja = ver and FL.VersionMenor(ver, "0.3.12")
       -- misma versión a la vista, pero le falta alguna revisión
-      local atrasada = ver and FL.VersionVisible(ver) == FL.VERSION and FL.CompararVersion(ver, FL.VersionRed()) < 0
+      local atrasada = ver and not vieja and FL.CompararVersion(ver, FL.VersionRed()) < 0
       l[#l + 1] = (L["%s  %s  %s"]):format(FL.Color(clave), ver and UI.Color(FL.CompararVersion(ver, FL.VersionRed()) >= 0 and "ff66d19e" or (vieja and "ffff5555" or "ffffc44d"), FL.VersionCompleta(ver) .. (atrasada and L[" (sin actualizar)"] or "")) or UI.Color("ffa0aab6", L["sin addon (o no visto)"]),
         (FL.Conectado(clave) and UI.Color("ff66d19e", L["conectado"] .. " ") or "") .. (vieja and UI.Color("ffff5555", L["no recibe los apuntes nuevos: que actualice"]) or ""))
     end
@@ -3088,7 +3088,7 @@ function FL.Mostrar(cual)
   UI.RepasarLetra()
   do
     local nueva = FL.VersionNueva and FL.VersionNueva()
-    F.verNueva:SetText(nueva and UI.Color("ffffc44d", FL.VersionVisible(nueva) == FL.VERSION and (L["Actualización disponible (%s): descárgala en botin (Discord)"]):format(FL.VersionCompleta(nueva))
+    F.verNueva:SetText(nueva and UI.Color("ffffc44d", FL.VersionVisible(nueva) == FL.VERSION and L["Actualización disponible: descárgala en botin (Discord)"]
       or (L["Versión nueva %s: descárgala en botin (Discord)"]):format(FL.VersionVisible(nueva))) or "")
   end
   cual = cual or vistaActual or "menu"

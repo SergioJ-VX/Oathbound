@@ -354,6 +354,15 @@ function FL.PapelDe(clave, x, e)
   return "dps"
 end
 
+-- El papel con el que alguien va a una raid de tantas plazas: en las de 10 manda el de «En 10» del Roster, si lo tiene.
+function FL.PapelEnRaid(clave, plazas)
+  if (tonumber(plazas) or 20) <= 10 then
+    local pl = FL.PlazaDe and FL.PlazaDe(clave)
+    if pl and pl.papelGrupo and FL.NOMBRE_PAPEL[pl.papelGrupo] then return pl.papelGrupo end
+  end
+  return FL.PapelDe(clave)
+end
+
 -- Devuelve filas { clave, papel, x, cons, notas = { texto, nivel } } con notas solo donde tienen sentido para su clase y papel.
 function FL.Valorar(e)
   local filas, porPapel = {}, { tank = {}, heal = {}, dps = {} }

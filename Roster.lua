@@ -187,7 +187,8 @@ function FL.RosterBandaActual()
       if not nivel or nivel <= 0 then nivel = m and m.nivel end
       local x = Persona(clave, m and m.clase or clase, nivel, true)
       local a = PAPEL_JUEGO[UnitGroupRolesAssigned and UnitGroupRolesAssigned(u) or ""]
-      if a and Puede(x.clase, a) then x.papel, x.fuente = a, "juego" end
+      -- el papel que marca el juego solo vale si un oficial no ha dicho otro: lo que decide el oficial manda
+      if a and Puede(x.clase, a) and x.fuente ~= "oficial" then x.papel, x.fuente = a, "juego" end
       x.invitado = m == nil
       l[#l + 1] = x
     end
@@ -200,6 +201,9 @@ local function TamanoAhora(n, tipo)
   if tipo == "grupo" and n <= 5 then return "5" end
   local _, clase, _, _, max = GetInstanceInfo()
   max = clase == "raid" and tonumber(max) or nil
+  -- dentro de una banda del addon manda su tamaño (Barrow Deeps es de 10 aunque el juego diga otra cosa)
+  local _, banda = FL.BandaActual()
+  if banda and banda.tam then max = banda.tam end
   if not max or max <= 0 then
     for _, ev in ipairs(FL.EventosProximos()) do
       local falta = (ev.cuando or 0) - time()

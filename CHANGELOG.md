@@ -1,10 +1,15 @@
 # Cambios · Changelog
 
+## 1.0.1
+
+- En las raids de 10 manda el papel «En 10» del Roster en todas las vistas (calendario, portada, bandas, banda actual y Copiar para Discord), y el papel que puso un oficial manda sobre el que marca el juego. / In 10-player raids the Roster's 10-player role is used in every view (calendar, home, raids, current raid and Copy for Discord), and the role set by an officer wins over the in-game role.
+- El número de versión avanza en cada entrega: esta es la 1.0.1. / The version number now moves with every release: this is 1.0.1.
+
 ## 1.0.0
 
 - El motivo de cada entrega dice el caso concreto en la ventana, en el aviso y en el historial: quién sacó más pero iba detrás, desempates, copias repetidas y entregas elegidas a mano. / Each delivery reason now states the specific case in the window, the announcement and the history: higher rolls that ranked behind, tie-breaks, repeated copies and hand-picked deliveries.
 - /ob ejemplo reparto abre la ventana de reparto del oficial con objetos y jugadores de ejemplo; no envía ni apunta nada. / /ob ejemplo reparto opens the officer loot window with sample items and players; nothing is sent or recorded.
-- La revisión se ve junto a la versión (1.0.0 · r35): en «Quién tiene el addon», en los avisos de actualización y en /ob estado. / The revision now shows next to the version (1.0.0 · r35): in the addon list, update notices and /ob estado.
+- «Quién tiene el addon» cuenta cuántos van al día y cuántos sin actualizar, y los avisos de actualización dicen qué versión llevas. / The addon list counts who is up to date and who is not, and update notices say which version you have.
 - «Botín del jefe» con más aire: los tres primeros en columnas con su PR, coste en una sola cifra y el detalle al pasar el ratón. / Boss loot window with more room: top three in columns with their PR, a single cost figure and the detail on hover.
 - La ventana «Botín del jefe» solo sale dentro de las bandas cuyo botín lleva el addon; en mazmorras y fuera de ellas ya no aparece. / The boss loot window only appears inside the raids whose loot the addon tracks; it no longer shows in dungeons or elsewhere.
 - /ob ejemplo abre la ventana «Botín del jefe» con objetos de ejemplo, sin enviar ni apuntar nada. / /ob ejemplo opens the boss loot window with sample items; nothing is sent or recorded.

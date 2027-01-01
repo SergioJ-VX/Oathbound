@@ -657,7 +657,7 @@ mm:SetScript("OnEnter", function(self)
   local prox = FL.ProximaBanda and FL.ProximaBanda()
   if prox then
     local mia = FL.MiInscripcion(prox)
-    GameTooltip:AddDoubleLine(L["Próxima banda"], FL.TextoEvento(prox) .. " · " .. (mia and (mia.estado == "si" and L["vas"] or mia.estado == "reserva" and L["en reserva"] or L["no vas"]) or L["sin apuntar"]), 0.8, 0.8, 0.8, 1, 1, 1)
+    GameTooltip:AddDoubleLine(L["Próxima banda"], FL.TextoEvento(prox) .. " · " .. (mia and (FL.MiEstado(prox) == "si" and L["vas"] or FL.MiEstado(prox) == "reserva" and L["en reserva"] or L["no vas"]) or L["sin apuntar"]), 0.8, 0.8, 0.8, 1, 1, 1)
   end
   FL.PintarPendiente()
   local n = FL.BotinPendiente()
@@ -804,7 +804,7 @@ function FL.Eventos(soloFirmes)
         i.porOficial = true; x.inscritos[i.clave].porOficial = true; x.reserva[#x.reserva + 1] = i
       elseif i.estado == "si" then
         -- los que no caben pasan a reserva por orden de llegada
-        if #x.si < x.plazas then x.si[#x.si + 1] = i else i.sinHueco = true; x.reserva[#x.reserva + 1] = i end
+        if #x.si < x.plazas then x.si[#x.si + 1] = i else i.sinHueco = true; x.inscritos[i.clave].sinHueco = true; x.reserva[#x.reserva + 1] = i end
       elseif i.estado == "reserva" then x.reserva[#x.reserva + 1] = i
       elseif i.estado == "no" then x.no[#x.no + 1] = i end
     end
@@ -973,6 +973,13 @@ function FL.SitioEnRaid(id, clave, reserva)
 end
 
 function FL.MiInscripcion(x) return x and x.inscritos[FL.Yo()] end
+-- Dónde estoy de verdad en esa banda: quien puso «Voy» y no tiene hueco, o a quien un oficial dejó en reserva, está en reserva.
+function FL.MiEstado(x)
+  local mia = FL.MiInscripcion(x)
+  if not mia then return nil end
+  if mia.estado == "si" and (mia.porOficial or mia.sinHueco) then return "reserva" end
+  return mia.estado
+end
 
 -- Siguiente banda del calendario (para el minimapa y Mi resumen).
 function FL.ProximaBanda()

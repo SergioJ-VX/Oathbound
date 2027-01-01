@@ -298,9 +298,13 @@ end
 
 -- Papel de partida de alguien, sin mirar el combate: el asignado en el grupo, si no su plaza en el roster (la pone
 -- un oficial), si no la ficha (talentos), si no el rol de tanque de la hermandad.
-local function PapelBase(clave, x)
+local function PapelBase(clave, x, banda)
   if x and x.rol and FL.NOMBRE_PAPEL[x.rol] then return x.rol end
   local pl = FL.PlazaDe and FL.PlazaDe(clave)
+  if banda and pl and pl.papelGrupo and FL.NOMBRE_PAPEL[pl.papelGrupo] then      -- en una banda de 10 manda su papel «En 10»
+    local _, b = FL.BandaPorNombre(banda)
+    if b and (b.tam or 20) <= 10 then return pl.papelGrupo end
+  end
   if pl and pl.papel and FL.NOMBRE_PAPEL[pl.papel] then return pl.papel end
   local g = FL.G()
   local f = g and g.fichas[clave]
@@ -329,7 +333,7 @@ function FL.Papeles(e)
   end
   local hayTanque = false
   for clave, x in pairs(e.por) do
-    local p = PapelBase(clave, x)
+    local p = PapelBase(clave, x, e.banda)
     local d, h, dt = x.d or 0, (x.h or 0) + (x.ab or 0), x.dt or 0
     if p ~= "heal" and h > d * 2 and totalH > 0 and h >= totalH * 0.25 then p = "heal"
     elseif p == "heal" and d > h * 3 then p = "dps"

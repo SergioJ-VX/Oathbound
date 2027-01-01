@@ -463,7 +463,7 @@ end, actualizar = function(v)
     p.titulo:SetText(prox.banda or "?")
     p.papeles:SetText(PapelesDe(prox))
     local mia = FL.MiInscripcion(prox)
-    local estado = mia and mia.estado
+    local estado = mia and FL.MiEstado(prox)
     local tu = estado == "si" and UI.Color("ff66d19e", L["vas"]) or estado == "reserva" and UI.Color("ffffc44d", L["en reserva"])
       or estado == "no" and UI.Color("ffff7f50", L["no vas"]) or UI.Color("ffffc44d", L["aún no has contestado"])
     p.linea:SetText(L["Tú: "] .. tu .. UI.Color("ffc0c8d2", "   ·   " .. (L["Apuntados %d de %d"]):format(#prox.si, prox.plazas or 0) .. (#prox.reserva > 0 and (" · " .. (L["reserva %d"]):format(#prox.reserva)) or "")
@@ -1584,7 +1584,7 @@ vistas.calendario = { construir = function(v, c)
     f.num:SetText(n and UI.Color("ffff8a3c", tostring(n)) or "")
     local mia = FL.MiInscripcion(x)
     f:Tarjeta(x.banda, FL.DiaSemana(x.cuando) .. " " .. FL.Fecha(x.cuando),
-      mia and UI.Color(ESTADO_COLOR[mia.estado], (ESTADO_TEXTO[mia.estado]:gsub("^%l", string.upper))) or UI.Color("ffffc44d", (L["sin apuntar"]:gsub("^%l", string.upper))),
+      mia and UI.Color(ESTADO_COLOR[FL.MiEstado(x)], (ESTADO_TEXTO[FL.MiEstado(x)]:gsub("^%l", string.upper))) or UI.Color("ffffc44d", (L["sin apuntar"]:gsub("^%l", string.upper))),
       x.id == eventoSel and not nuevaBanda)
     f.l3:SetText((x.cancelado and UI.Color("ffff7a7a", L["Cancelada · "]) or "") .. ((L[" · %d/%d plazas"]):format(#x.si, x.plazas) .. (#x.reserva > 0 and (L[" · %d en reserva"]):format(#x.reserva) or "")):gsub("^ · ", ""))
   end)

@@ -1,5 +1,10 @@
 # Cambios · Changelog
 
+## 1.0.4
+
+- La portada, el calendario y el icono del minimapa te dicen «en reserva» cuando has puesto «Voy» pero no tienes hueco o un oficial te ha dejado en reserva; antes decían «vas». / The home card, calendar and minimap icon now say "in reserve" when you signed Going but there is no room or an officer set you to reserve.
+- Rendimiento en las bandas de 10: el papel de partida es el de «En 10». / Performance in 10-man raids starts from the 10-man role.
+
 ## 1.0.3
 
 - Roster > «Próxima banda»: los botones Fijo y Reserva de la ficha valen solo para esa raid. Con Reserva, quien puso «Voy» pasa a reserva y deja el hueco libre en el calendario, la portada y Discord; con Fijo vuelve a su sitio. No cambia su inscripción ni su plaza en «Raid de 20». / Roster > Next raid: the Core and Reserve buttons apply to that raid only. Reserve moves someone who signed Going to reserve and frees the slot everywhere; Core gives it back. Their sign-up and 20-man seat stay as they are.

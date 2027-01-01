@@ -1,5 +1,10 @@
 # Cambios · Changelog
 
+## 1.0.2
+
+- Roster: el papel «En 10», una vez elegido, se queda aunque coincida con el de la raid de 20 o este cambie después. / Roster: the 10-man role, once chosen, stays even if it matches the 20-man role or that one changes later.
+- Calendario: si alguien cambia varias veces entre «Voy» y «Reserva» y sus cambios llegan tarde al resto, vale siempre el último que hizo. / Calendar: when someone switches several times between Going and Reserve and the changes reach the others late, the last one always wins.
+
 ## 1.0.1
 
 - En las raids de 10 manda el papel «En 10» del Roster en todas las vistas (calendario, portada, bandas, banda actual y Copiar para Discord), y el papel que puso un oficial manda sobre el que marca el juego. / In 10-player raids the Roster's 10-player role is used in every view (calendar, home, raids, current raid and Copy for Discord), and the role set by an officer wins over the in-game role.

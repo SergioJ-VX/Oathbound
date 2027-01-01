@@ -107,7 +107,7 @@ function FL.RosterCambiar(clave, cambios)
   for k, v in pairs(cambios) do n[k] = v or nil end
   if n.plaza == "fuera" then n.grupo = nil end
   if n.segundo == n.papel then n.segundo = nil end
-  if n.papelGrupo and n.papelGrupo == n.papel then n.papelGrupo = nil end   -- igual que en la de 20: no hace falta guardarlo
+  -- El papel «En 10», una vez elegido, se guarda aunque coincida con el de la de 20: así no cambia si luego cambia ese.
   borrador[clave] = n
   Programar()
   return true
@@ -443,7 +443,7 @@ function FL.RosterRepartir()
   if a + b == 0 then return nil, L["Primero da plaza de fijo o reserva en «Raid de 20»."] end
   for _, x in ipairs(gente) do
     local d = destino[x.clave]
-    if d then FL.RosterCambiar(x.clave, { grupo = d[1], papelGrupo = d[2] ~= x.papel and d[2] or false })
+    if d then FL.RosterCambiar(x.clave, { grupo = d[1], papelGrupo = (d[2] ~= x.papel or FL.PlazaDe(x.clave).papelGrupo == d[2]) and d[2] or false })
     elseif FL.PlazaDe(x.clave).grupo then FL.RosterCambiar(x.clave, { grupo = false }) end
   end
   return a, b

@@ -146,7 +146,6 @@ FL.vistas.roster = { construir = function(v, c)
         if not est.sel then return end
         local a = FL.PlazaDe(est.sel)[campo]
         local cambios = { [campo] = a ~= o[1] and o[1] or false }
-        if campo == "papelGrupo" and est.x and o[1] == est.x.papel then cambios.papelGrupo = false end   -- el mismo que en la de 20
         if campo == "grupo" then
           -- los grupos eran una propuesta: primero se fija entera y luego se aplica el cambio
           local x = est.x

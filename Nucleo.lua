@@ -11,10 +11,10 @@ function FL.Tiempo(t)
   return s and s > 1e9 and s or time()
 end
 local time = FL.Tiempo
-FL.VERSION = "1.0.1"
+FL.VERSION = "1.0.2"
 -- Cada entrega sube el número de versión (1.0.1, 1.0.2...). La revisión sube con él y nunca vuelve atrás: viaja
 -- entre addons detrás de la versión («1.0.1.37») para avisar de que hay una copia más reciente, pero no se enseña.
-FL.REVISION = 37
+FL.REVISION = 38
 FL.VERSION_RED = FL.VERSION .. "." .. FL.REVISION
 function FL.VersionRed() return FL.VERSION .. "." .. FL.REVISION end
 -- Lo que se enseña de una versión recibida: sin la revisión («1.0.0.3» -> «1.0.0»).

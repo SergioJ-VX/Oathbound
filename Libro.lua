@@ -583,7 +583,30 @@ function FL.Calcular()
           quedan[#quedan + 1] = e
         end
       end
-      if cambia then table.sort(quedan, Antes) end
+      if cambia then
+        -- El sello mueve la hora, nunca el orden de las decisiones de una misma persona para una misma banda: si su
+        -- último cambio quedara con hora anterior a uno suyo más antiguo (sellos o avales con horas distintas), se
+        -- le pone la de ese, y así su última decisión sigue siendo la última.
+        local tope, autor
+        for i, e in ipairs(quedan) do      -- quedan sigue en el orden original del libro
+          if e.k == "inscr" and e.x and e.p and e.p[1] then
+            local k = e.x .. "\031" .. e.p[1]
+            tope = tope or {}; autor = autor or {}
+            local t = e.t
+            if tope[k] and (t < tope[k] or (t == tope[k] and autor[k] ~= e.a)) then
+              t = tope[k] + (autor[k] ~= e.a and 1 or 0)      -- a igual hora, Antes ordena por autor y número: basta si es el mismo
+              if not e.sellada then
+                local copia = {}
+                for c, v in pairs(e) do copia[c] = v end
+                copia.sellada = e.t; e = copia; quedan[i] = e
+              end
+              e.t = t
+            end
+            tope[k], autor[k] = t, e.a
+          end
+        end
+        table.sort(quedan, Antes)
+      end
       lista = quedan
     end
     local evs, ahora, quedan = {}, time() + 600, nil
